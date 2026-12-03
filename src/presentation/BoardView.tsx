@@ -1,0 +1,44 @@
+import { useEffect, useRef } from 'react';
+import type { GameSnapshot, Square } from '../domain/chess';
+import type { RenderQuality } from '../domain/ports/StoragePort';
+import { SceneController } from '../rendering/SceneController';
+
+interface BoardViewProps {
+  game: GameSnapshot;
+  selectedSquare: Square | null;
+  onSquareSelect: (square: Square) => void;
+  quality: RenderQuality;
+  view: 'orbit' | 'top';
+}
+
+export function BoardView({ game, selectedSquare, onSquareSelect, quality, view }: BoardViewProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const controllerRef = useRef<SceneController | null>(null);
+  const initialQuality = useRef(quality);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const controller = new SceneController(container, onSquareSelect, initialQuality.current);
+    controllerRef.current = controller;
+    return () => {
+      controller.dispose();
+      controllerRef.current = null;
+    };
+  }, [onSquareSelect]);
+
+  useEffect(() => {
+    controllerRef.current?.update({
+      game,
+      selectedSquare,
+      legalMoves: selectedSquare
+        ? game.legalMoves.filter((move) => move.from === selectedSquare)
+        : [],
+    });
+  }, [game, selectedSquare]);
+
+  useEffect(() => controllerRef.current?.setQuality(quality), [quality]);
+  useEffect(() => controllerRef.current?.setView(view), [view]);
+
+  return <div className="board-canvas" ref={containerRef} />;
+}
