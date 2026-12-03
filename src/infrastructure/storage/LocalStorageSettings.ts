@@ -1,0 +1,39 @@
+import type { RenderQuality, SimpleSettings, StoragePort } from '../../domain/ports/StoragePort';
+
+const STORAGE_KEY = 'chess-dojo:settings:v1';
+const QUALITIES: RenderQuality[] = ['low', 'medium', 'high'];
+
+export class LocalStorageSettings implements StoragePort {
+  constructor(private readonly storage: Storage) {}
+
+  loadSettings(defaults: SimpleSettings): SimpleSettings {
+    try {
+      const raw: unknown = JSON.parse(this.storage.getItem(STORAGE_KEY) ?? 'null');
+      if (!raw || typeof raw !== 'object') return defaults;
+      const value = raw as Partial<SimpleSettings>;
+      return {
+        level:
+          typeof value.level === 'number' &&
+          Number.isInteger(value.level) &&
+          value.level >= 1 &&
+          value.level <= 21
+            ? value.level
+            : defaults.level,
+        quality:
+          typeof value.quality === 'string' && QUALITIES.includes(value.quality)
+            ? value.quality
+            : defaults.quality,
+      };
+    } catch {
+      return defaults;
+    }
+  }
+
+  saveSettings(settings: SimpleSettings): void {
+    try {
+      this.storage.setItem(STORAGE_KEY, JSON.stringify(settings));
+    } catch {
+      // Los ajustes siguen funcionando en memoria si el navegador bloquea localStorage.
+    }
+  }
+}

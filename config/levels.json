@@ -1,0 +1,275 @@
+[
+  {
+    "id": 1,
+    "label": "Nivel 1",
+    "targetElo": 400,
+    "candidates": { "count": 4, "evalWindowCp": 800 },
+    "blunderProbability": 0.6,
+    "help": {
+      "hints": false,
+      "evaluationBar": false,
+      "bestMoveArrow": false,
+      "blunderWarning": false
+    }
+  },
+  {
+    "id": 2,
+    "label": "Nivel 2",
+    "targetElo": 500,
+    "candidates": { "count": 4, "evalWindowCp": 750 },
+    "blunderProbability": 0.55,
+    "help": {
+      "hints": false,
+      "evaluationBar": false,
+      "bestMoveArrow": false,
+      "blunderWarning": false
+    }
+  },
+  {
+    "id": 3,
+    "label": "Nivel 3",
+    "targetElo": 600,
+    "candidates": { "count": 4, "evalWindowCp": 700 },
+    "blunderProbability": 0.5,
+    "help": {
+      "hints": false,
+      "evaluationBar": false,
+      "bestMoveArrow": false,
+      "blunderWarning": false
+    }
+  },
+  {
+    "id": 4,
+    "label": "Nivel 4",
+    "targetElo": 700,
+    "candidates": { "count": 4, "evalWindowCp": 650 },
+    "blunderProbability": 0.45,
+    "help": {
+      "hints": false,
+      "evaluationBar": false,
+      "bestMoveArrow": false,
+      "blunderWarning": false
+    }
+  },
+  {
+    "id": 5,
+    "label": "Nivel 5",
+    "targetElo": 800,
+    "candidates": { "count": 4, "evalWindowCp": 600 },
+    "blunderProbability": 0.4,
+    "help": {
+      "hints": false,
+      "evaluationBar": false,
+      "bestMoveArrow": false,
+      "blunderWarning": false
+    }
+  },
+  {
+    "id": 6,
+    "label": "Nivel 6",
+    "targetElo": 950,
+    "candidates": { "count": 4, "evalWindowCp": 550 },
+    "blunderProbability": 0.35,
+    "help": {
+      "hints": false,
+      "evaluationBar": false,
+      "bestMoveArrow": false,
+      "blunderWarning": false
+    }
+  },
+  {
+    "id": 7,
+    "label": "Nivel 7",
+    "targetElo": 1050,
+    "candidates": { "count": 4, "evalWindowCp": 500 },
+    "blunderProbability": 0.3,
+    "help": {
+      "hints": false,
+      "evaluationBar": false,
+      "bestMoveArrow": false,
+      "blunderWarning": false
+    }
+  },
+  {
+    "id": 8,
+    "label": "Nivel 8",
+    "targetElo": 1150,
+    "candidates": { "count": 4, "evalWindowCp": 450 },
+    "blunderProbability": 0.25,
+    "help": {
+      "hints": false,
+      "evaluationBar": false,
+      "bestMoveArrow": false,
+      "blunderWarning": false
+    }
+  },
+  {
+    "id": 9,
+    "label": "Nivel 9",
+    "targetElo": 1250,
+    "candidates": { "count": 4, "evalWindowCp": 400 },
+    "blunderProbability": 0.2,
+    "help": {
+      "hints": false,
+      "evaluationBar": false,
+      "bestMoveArrow": false,
+      "blunderWarning": false
+    }
+  },
+  {
+    "id": 10,
+    "label": "Nivel 10",
+    "targetElo": 1350,
+    "candidates": { "count": 3, "evalWindowCp": 250 },
+    "blunderProbability": 0.16,
+    "help": {
+      "hints": false,
+      "evaluationBar": false,
+      "bestMoveArrow": false,
+      "blunderWarning": false
+    }
+  },
+  {
+    "id": 11,
+    "label": "Nivel 11",
+    "targetElo": 1450,
+    "candidates": { "count": 3, "evalWindowCp": 220 },
+    "blunderProbability": 0.14,
+    "help": {
+      "hints": false,
+      "evaluationBar": false,
+      "bestMoveArrow": false,
+      "blunderWarning": false
+    }
+  },
+  {
+    "id": 12,
+    "label": "Nivel 12",
+    "targetElo": 1550,
+    "candidates": { "count": 3, "evalWindowCp": 190 },
+    "blunderProbability": 0.12,
+    "help": {
+      "hints": false,
+      "evaluationBar": false,
+      "bestMoveArrow": false,
+      "blunderWarning": false
+    }
+  },
+  {
+    "id": 13,
+    "label": "Nivel 13",
+    "targetElo": 1650,
+    "candidates": { "count": 3, "evalWindowCp": 160 },
+    "blunderProbability": 0.1,
+    "help": {
+      "hints": false,
+      "evaluationBar": false,
+      "bestMoveArrow": false,
+      "blunderWarning": false
+    }
+  },
+  {
+    "id": 14,
+    "label": "Nivel 14",
+    "targetElo": 1750,
+    "candidates": { "count": 3, "evalWindowCp": 130 },
+    "blunderProbability": 0.09,
+    "help": {
+      "hints": false,
+      "evaluationBar": false,
+      "bestMoveArrow": false,
+      "blunderWarning": false
+    }
+  },
+  {
+    "id": 15,
+    "label": "Nivel 15",
+    "targetElo": 1850,
+    "candidates": { "count": 2, "evalWindowCp": 110 },
+    "blunderProbability": 0.08,
+    "help": {
+      "hints": false,
+      "evaluationBar": false,
+      "bestMoveArrow": false,
+      "blunderWarning": false
+    }
+  },
+  {
+    "id": 16,
+    "label": "Nivel 16",
+    "targetElo": 2000,
+    "candidates": { "count": 2, "evalWindowCp": 90 },
+    "blunderProbability": 0.07,
+    "help": {
+      "hints": false,
+      "evaluationBar": false,
+      "bestMoveArrow": false,
+      "blunderWarning": false
+    }
+  },
+  {
+    "id": 17,
+    "label": "Nivel 17",
+    "targetElo": 2100,
+    "candidates": { "count": 2, "evalWindowCp": 70 },
+    "blunderProbability": 0.06,
+    "help": {
+      "hints": false,
+      "evaluationBar": false,
+      "bestMoveArrow": false,
+      "blunderWarning": false
+    }
+  },
+  {
+    "id": 18,
+    "label": "Nivel 18",
+    "targetElo": 2200,
+    "candidates": { "count": 2, "evalWindowCp": 50 },
+    "blunderProbability": 0.05,
+    "help": {
+      "hints": false,
+      "evaluationBar": false,
+      "bestMoveArrow": false,
+      "blunderWarning": false
+    }
+  },
+  {
+    "id": 19,
+    "label": "Nivel 19",
+    "targetElo": 2300,
+    "candidates": { "count": 2, "evalWindowCp": 40 },
+    "blunderProbability": 0.04,
+    "help": {
+      "hints": false,
+      "evaluationBar": false,
+      "bestMoveArrow": false,
+      "blunderWarning": false
+    }
+  },
+  {
+    "id": 20,
+    "label": "Nivel 20",
+    "targetElo": 2400,
+    "candidates": { "count": 2, "evalWindowCp": 30 },
+    "blunderProbability": 0.03,
+    "help": {
+      "hints": false,
+      "evaluationBar": false,
+      "bestMoveArrow": false,
+      "blunderWarning": false
+    }
+  },
+  {
+    "id": 21,
+    "label": "Máximo",
+    "targetElo": 3190,
+    "candidates": { "count": 3, "evalWindowCp": 20 },
+    "blunderProbability": 0,
+    "help": {
+      "hints": false,
+      "evaluationBar": false,
+      "bestMoveArrow": false,
+      "blunderWarning": false
+    }
+  }
+]
