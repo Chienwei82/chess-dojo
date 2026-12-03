@@ -4,3 +4,5 @@ public/engine/
 coverage/
 package-lock.json
 memory-bank/
+.clinerules/
+docs/SPEC.md

@@ -80,7 +80,7 @@ export class StockfishEngine implements EnginePort {
     if (this.terminated) return;
     this.terminated = true;
     this.cancel();
-    this.active?.bestMove.reject(new EngineCancelledError());
+    if (this.active?.searching) this.active.bestMove.reject(new EngineCancelledError());
     for (const waiter of this.waiters) waiter.result.reject(new EngineCancelledError());
     this.waiters.clear();
     this.worker?.terminate();
@@ -158,8 +158,14 @@ export class StockfishEngine implements EnginePort {
 
   private async getWorker(): Promise<Worker> {
     if (this.workerPromise) return this.workerPromise;
-    this.workerPromise = this.createWorker();
-    return this.workerPromise;
+    const promise = this.createWorker();
+    this.workerPromise = promise;
+    try {
+      return await promise;
+    } catch (error) {
+      if (this.workerPromise === promise) this.workerPromise = null;
+      throw error;
+    }
   }
 
   private async createWorker(): Promise<Worker> {
@@ -177,9 +183,14 @@ export class StockfishEngine implements EnginePort {
     worker.onerror = (event) => {
       event.preventDefault();
       const error = new Error(event.message || 'Stockfish no pudo iniciarse');
-      this.active?.bestMove.reject(error);
+      if (this.active?.searching) this.active.bestMove.reject(error);
       for (const waiter of this.waiters) waiter.result.reject(error);
       this.waiters.clear();
+      if (this.worker === worker) {
+        this.worker = null;
+        this.workerPromise = null;
+        worker.terminate();
+      }
     };
     await this.waitForLine('uci', (line) => line === 'uciok');
     return worker;
