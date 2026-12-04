@@ -26,6 +26,32 @@ function randomIndex(length: number, random: Random): number {
   return Math.min(length - 1, Math.floor(random.next() * length));
 }
 
+export function buildOpponentCandidates(
+  candidates: EngineCandidate[],
+  level: LevelDefinition,
+  random: Random,
+): EngineCandidate[] {
+  const filtered = filterCandidates(candidates, level.candidates);
+  const best = filtered[0];
+  if (!best) return [];
+  const pool = [...filtered];
+  if (random.next() < level.blunderProbability) {
+    const bestScore = scoreInCentipawns(best.score);
+    const maximumLoss = level.candidates.evalWindowCp * 2 + 100;
+    const intentionalErrors = candidates.filter((candidate) => {
+      const loss = bestScore - scoreInCentipawns(candidate.score);
+      return (
+        loss > level.candidates.evalWindowCp &&
+        loss <= maximumLoss &&
+        !pool.some((item) => item.move === candidate.move)
+      );
+    });
+    const intentionalError = intentionalErrors[randomIndex(intentionalErrors.length, random)];
+    if (intentionalError) pool.push(intentionalError);
+  }
+  return pool;
+}
+
 export function chooseOpponentCandidate(
   candidates: EngineCandidate[],
   level: LevelDefinition,

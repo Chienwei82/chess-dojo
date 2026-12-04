@@ -1,0 +1,7 @@
+{
+  "logisticScaleCp": 400,
+  "bestMaxLossPercentage": 0.5,
+  "inaccuracyMinLossPercentage": 5,
+  "mistakeMinLossPercentage": 10,
+  "blunderMinLossPercentage": 20
+}
