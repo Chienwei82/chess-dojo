@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { createCompositionRoot } from '../compositionRoot';
-import type { Square } from '../domain/chess';
+import type { MoveRecord, Square } from '../domain/chess';
+import type { AiSettings } from '../domain/llm';
 import type { RenderQuality } from '../domain/ports/StoragePort';
 import type { GameSessionState } from '../application/GameSession';
+import type { Translator } from '../i18n';
+import { createTranslator, issueText } from '../i18n';
+import { AiSettingsDialog } from './AiSettingsDialog';
 import { BoardView } from './BoardView';
+import { CoachPanel } from './CoachPanel';
 import { PromotionDialog } from './PromotionDialog';
 
 type Composition = ReturnType<typeof createCompositionRoot>;
@@ -17,32 +22,53 @@ function download(filename: string, content: string, type: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
-function statusText(state: GameSessionState): string {
+function statusText(state: GameSessionState, t: Translator): string {
   const { game, turn } = state;
-  if (game.status === 'checkmate') {
-    return `Jaque mate · ganan las ${game.turn === 'w' ? 'negras' : 'blancas'}`;
-  }
-  if (game.status === 'stalemate') return 'Tablas por rey ahogado';
-  if (game.status === 'draw-repetition') return 'Tablas por triple repetición';
-  if (game.status === 'draw-fifty-move') return 'Tablas por la regla de 50 jugadas';
-  if (game.status === 'draw-insufficient-material') return 'Tablas por material insuficiente';
-  if (game.status === 'draw') return 'Partida tablas';
-  if (turn.phase === 'analyzing') return 'Stockfish está analizando…';
-  if (turn.phase === 'opponentThinking') return 'El rival está eligiendo…';
-  if (turn.phase === 'animating') return 'Aplicando la jugada…';
-  if (turn.phase === 'userMoving') return 'Elige una casilla de destino';
-  if (game.status === 'check')
-    return game.turn === 'w' ? 'Jaque · te toca defender' : 'Jaque a las negras';
-  return game.turn === 'w' ? 'Tu turno · juegas con blancas' : 'Turno de las negras';
+  if (game.status === 'checkmate')
+    return t(game.turn === 'w' ? 'checkmateBlack' : 'checkmateWhite');
+  if (game.status === 'stalemate') return t('stalemate');
+  if (game.status === 'draw-repetition') return t('repetition');
+  if (game.status === 'draw-fifty-move') return t('fifty');
+  if (game.status === 'draw-insufficient-material') return t('insufficient');
+  if (game.status === 'draw') return t('draw');
+  if (turn.phase === 'analyzing') return t('analyzing');
+  if (turn.phase === 'opponentThinking') return t('thinking');
+  if (turn.phase === 'animating') return t('applying');
+  if (turn.phase === 'userMoving') return t('destination');
+  if (game.status === 'check') return t(game.turn === 'w' ? 'checkUser' : 'checkBlack');
+  return t(game.turn === 'w' ? 'userTurn' : 'blackTurn');
 }
 
 export function App({ composition }: { composition: Composition }) {
-  const { session, storage, settings } = composition;
+  const { session, storage, settings, aiStorage, aiSettings, keyStorage, storedKey } = composition;
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot);
   const [quality, setQuality] = useState<RenderQuality>(settings.quality);
+  const [aiConfig, setAiConfig] = useState<AiSettings>(aiSettings);
+  const [apiKey, setApiKey] = useState(storedKey.key);
+  const [remembered, setRemembered] = useState(storedKey.remembered);
+  const [aiOpen, setAiOpen] = useState(false);
   const [view, setView] = useState<'orbit' | 'top'>('orbit');
   const historyEndRef = useRef<HTMLDivElement>(null);
   const onSquareSelect = useCallback((square: Square) => session.selectSquare(square), [session]);
+  const t = createTranslator(aiConfig.language);
+  const displaySan = (move: MoveRecord) =>
+    aiConfig.notation === 'es' ? move.localizedSan : move.san;
+
+  const saveAi = (next: AiSettings, key: string, remember: boolean) => {
+    aiStorage.save(next);
+    keyStorage.save(key, remember);
+    session.configureAi(next, key);
+    setAiConfig(next);
+    setApiKey(key);
+    setRemembered(remember);
+    setAiOpen(false);
+  };
+  const forgetAi = () => {
+    keyStorage.forget();
+    session.configureAi(aiConfig, '');
+    setApiKey('');
+    setRemembered(false);
+  };
 
   useEffect(() => () => session.dispose(), [session]);
   useEffect(
@@ -64,21 +90,26 @@ export function App({ composition }: { composition: Composition }) {
     <div className="app-shell">
       <header className="app-header">
         <div>
-          <span className="eyebrow">ENTRENAMIENTO TÁCTICO</span>
+          <span className="eyebrow">{t('training')}</span>
           <h1>
             CHESS <span>DOJO</span>
           </h1>
         </div>
-        <span className="local-badge">100% local · sin registro</span>
+        <div className="header-actions">
+          <span className="local-badge">{t('byok')}</span>
+          <button className="button-secondary" type="button" onClick={() => setAiOpen(true)}>
+            {t('aiSettings')}
+          </button>
+        </div>
       </header>
 
       <main className="game-layout">
-        <section className="board-panel" aria-label="Partida de ajedrez">
+        <section className="board-panel" aria-label={t('boardLabel')}>
           <div className="board-toolbar">
             <span className={`turn-indicator turn-${state.game.turn}`} aria-live="polite">
-              {statusText(state)}
+              {statusText(state, t)}
             </span>
-            <div className="segmented" aria-label="Vista de cámara">
+            <div className="segmented" aria-label={t('camera')}>
               <button
                 type="button"
                 className={view === 'orbit' ? 'active' : ''}
@@ -91,7 +122,7 @@ export function App({ composition }: { composition: Composition }) {
                 className={view === 'top' ? 'active' : ''}
                 onClick={() => setView('top')}
               >
-                Cenital
+                {t('top')}
               </button>
             </div>
           </div>
@@ -102,24 +133,24 @@ export function App({ composition }: { composition: Composition }) {
             quality={quality}
             view={view}
           />
-          <p className="board-help">
-            Toca una pieza blanca y después su destino. Arrastra para orbitar en vista 3D.
-          </p>
+          <p className="board-help">{t('boardHelp')}</p>
         </section>
 
-        <aside className="control-panel" aria-label="Controles de la partida">
+        <aside className="control-panel" aria-label={t('controls')}>
           <section className="panel-section level-section">
             <div className="section-heading">
               <div>
-                <span className="eyebrow">RIVAL</span>
+                <span className="eyebrow">{t('opponent')}</span>
                 <h2>{state.level.label}</h2>
               </div>
               <strong>
-                {state.level.id === 21 ? 'Sin límite' : `≈ ${state.level.targetElo} Elo`}
+                {state.level.id === 21
+                  ? t('unlimited')
+                  : t('approximateElo', { elo: state.level.targetElo })}
               </strong>
             </div>
             <input
-              aria-label="Nivel del rival"
+              aria-label={t('opponent')}
               type="range"
               min="1"
               max="21"
@@ -128,14 +159,14 @@ export function App({ composition }: { composition: Composition }) {
               onChange={(event) => session.setLevel(Number(event.target.value))}
             />
             <div className="range-labels">
-              <span>Inicial</span>
-              <span>Máximo</span>
+              <span>{t('initial')}</span>
+              <span>{t('maximum')}</span>
             </div>
           </section>
 
           <div className="action-grid">
             <button className="button-primary" type="button" onClick={() => session.newGame()}>
-              Nueva partida
+              {t('newGame')}
             </button>
             <button
               className="button-secondary"
@@ -143,7 +174,7 @@ export function App({ composition }: { composition: Composition }) {
               disabled={state.game.history.length === 0}
               onClick={() => session.undo()}
             >
-              Deshacer turno
+              {t('undo')}
             </button>
           </div>
           {state.message && (
@@ -152,20 +183,33 @@ export function App({ composition }: { composition: Composition }) {
             </p>
           )}
 
+          {state.retry && (
+            <p className="notice" role="status">
+              {t('retry', { retry: state.retry.retry ?? 0, error: issueText(t, state.retry) })}
+            </p>
+          )}
+          <CoachPanel
+            comments={state.comments}
+            usage={state.usage}
+            settings={aiConfig}
+            onRequestComment={(id) => session.requestCoachComment(id)}
+            t={t}
+          />
+
           <section className="panel-section history-section">
             <div className="section-heading compact">
-              <h2>Jugadas</h2>
-              <span>{state.game.history.length} medias jugadas</span>
+              <h2>{t('moves')}</h2>
+              <span>{t('plies', { count: state.game.history.length })}</span>
             </div>
             {rows.length === 0 ? (
-              <p className="empty-state">La partida aún no ha comenzado.</p>
+              <p className="empty-state">{t('emptyGame')}</p>
             ) : (
               <ol className="move-list">
                 {rows.map((row) => (
                   <li key={row.number}>
                     <span className="move-number">{row.number}.</span>
-                    <span>{row.white?.localizedSan}</span>
-                    <span>{row.black?.localizedSan}</span>
+                    <span>{row.white ? displaySan(row.white) : ''}</span>
+                    <span>{row.black ? displaySan(row.black) : ''}</span>
                   </li>
                 ))}
               </ol>
@@ -174,7 +218,7 @@ export function App({ composition }: { composition: Composition }) {
           </section>
 
           <section className="panel-section export-section">
-            <h2>Exportar posición</h2>
+            <h2>{t('exportPosition')}</h2>
             <div className="action-grid">
               <button
                 className="button-secondary"
@@ -187,37 +231,34 @@ export function App({ composition }: { composition: Composition }) {
                   )
                 }
               >
-                Descargar PGN
+                {t('downloadPgn')}
               </button>
               <button
                 className="button-secondary"
                 type="button"
                 onClick={() => download('chess-dojo.fen.txt', `${state.game.fen}\n`, 'text/plain')}
               >
-                Exportar FEN
+                {t('exportFen')}
               </button>
             </div>
             <label className="fen-label">
-              FEN actual
+              {t('currentFen')}
               <input readOnly value={state.game.fen} onFocus={(event) => event.target.select()} />
             </label>
           </section>
 
           <section className="panel-section settings-section">
-            <label htmlFor="quality">Calidad gráfica</label>
+            <label htmlFor="quality">{t('graphicQuality')}</label>
             <select
               id="quality"
               value={quality}
               onChange={(event) => setQuality(event.target.value as RenderQuality)}
             >
-              <option value="low">Baja · DPR 1</option>
-              <option value="medium">Media · equilibrada</option>
-              <option value="high">Alta · nítida</option>
+              <option value="low">{t('qualityLow')}</option>
+              <option value="medium">{t('qualityMedium')}</option>
+              <option value="high">{t('qualityHigh')}</option>
             </select>
-            <small>
-              La calidad inicial se detecta según el dispositivo. DPR limitado a 1,5 en móvil y 2 en
-              escritorio.
-            </small>
+            <small>{t('qualityHelp')}</small>
           </section>
         </aside>
       </main>
@@ -226,6 +267,18 @@ export function App({ composition }: { composition: Composition }) {
         <PromotionDialog
           onSelect={(piece) => session.completePromotion(piece)}
           onCancel={() => session.cancelPromotion()}
+          t={t}
+        />
+      )}
+      {aiOpen && (
+        <AiSettingsDialog
+          initialSettings={aiConfig}
+          initialKey={apiKey}
+          initialRemembered={remembered}
+          onSave={saveAi}
+          onForget={forgetAi}
+          onClose={() => setAiOpen(false)}
+          t={t}
         />
       )}
     </div>

@@ -1,18 +1,24 @@
 import type { PromotionPiece } from '../domain/chess';
+import type { Translator } from '../i18n';
 
 interface PromotionDialogProps {
   onSelect: (piece: PromotionPiece) => void;
   onCancel: () => void;
+  t: Translator;
 }
 
-const PIECES: { id: PromotionPiece; label: string; symbol: string }[] = [
-  { id: 'q', label: 'Dama', symbol: '♕' },
-  { id: 'r', label: 'Torre', symbol: '♖' },
-  { id: 'b', label: 'Alfil', symbol: '♗' },
-  { id: 'n', label: 'Caballo', symbol: '♘' },
+const PIECES: {
+  id: PromotionPiece;
+  label: 'queen' | 'rook' | 'bishop' | 'knight';
+  symbol: string;
+}[] = [
+  { id: 'q', label: 'queen', symbol: '♕' },
+  { id: 'r', label: 'rook', symbol: '♖' },
+  { id: 'b', label: 'bishop', symbol: '♗' },
+  { id: 'n', label: 'knight', symbol: '♘' },
 ];
 
-export function PromotionDialog({ onSelect, onCancel }: PromotionDialogProps) {
+export function PromotionDialog({ onSelect, onCancel, t }: PromotionDialogProps) {
   return (
     <div className="dialog-backdrop" role="presentation">
       <section
@@ -21,7 +27,7 @@ export function PromotionDialog({ onSelect, onCancel }: PromotionDialogProps) {
         aria-modal="true"
         aria-labelledby="promotion-title"
       >
-        <h2 id="promotion-title">Elige la promoción</h2>
+        <h2 id="promotion-title">{t('promotionTitle')}</h2>
         <div className="promotion-options">
           {PIECES.map((piece) => (
             <button
@@ -31,12 +37,12 @@ export function PromotionDialog({ onSelect, onCancel }: PromotionDialogProps) {
               autoFocus={piece.id === 'q'}
             >
               <span aria-hidden="true">{piece.symbol}</span>
-              {piece.label}
+              {t(piece.label)}
             </button>
           ))}
         </div>
         <button className="button-secondary" type="button" onClick={onCancel}>
-          Cancelar
+          {t('cancel')}
         </button>
       </section>
     </div>
