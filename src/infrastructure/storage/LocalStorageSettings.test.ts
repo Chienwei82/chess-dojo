@@ -33,6 +33,7 @@ class MemoryStorage implements Storage {
 
 const defaults: SimpleSettings = {
   level: 10,
+  mode: 'manual',
   quality: 'high',
   studyMode: false,
   reducedMotion: false,
@@ -70,7 +71,17 @@ describe('ajustes persistidos', () => {
       musicEnabled: false,
       musicVolume: DEFAULT_AUDIO_SETTINGS.musicVolume,
       sfxEnabled: true,
+      mode: 'manual',
     });
+  });
+
+  it('persiste el modo de entrenamiento y permite borrar los ajustes', () => {
+    const storage = new MemoryStorage();
+    const settings = new LocalStorageSettings(storage);
+    settings.saveSettings({ ...defaults, mode: 'ladder', level: 25 });
+    expect(settings.loadSettings(defaults)).toMatchObject({ mode: 'ladder', level: 21 });
+    settings.clearSettings();
+    expect(settings.loadSettings(defaults)).toEqual(defaults);
   });
 
   it('acota volúmenes fuera de rango y descarta JSON inválido', () => {

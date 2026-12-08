@@ -45,6 +45,16 @@ export interface LlmCompletion {
   usage: TokenUsage;
 }
 
+export interface LlmStreamOptions {
+  signal: AbortSignal;
+  onToken: (token: string) => void;
+}
+
 export interface LlmProvider {
   complete(request: LlmCompletionRequest, options: { signal: AbortSignal }): Promise<LlmCompletion>;
+  /**
+   * Streaming opcional. Si el proveedor no lo implementa, la aplicación usa `complete` y muestra
+   * la respuesta completa. El texto final se acumula igual que en `complete`.
+   */
+  stream?(request: LlmCompletionRequest, options: LlmStreamOptions): Promise<LlmCompletion>;
 }

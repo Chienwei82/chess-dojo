@@ -1,6 +1,6 @@
 {
   "name": "chess-dojo",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -20,6 +20,7 @@
   },
   "dependencies": {
     "chess.js": "1.4.0",
+    "idb": "8.0.4",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "stockfish": "19.0.1",

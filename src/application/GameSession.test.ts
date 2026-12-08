@@ -12,12 +12,12 @@ const analysis: AnalysisResult = {
   candidates: [{ move: 'e7e5', multiPv: 1, score: { type: 'cp', value: 20 }, pv: ['e7e5'] }],
 };
 
-const createSession = (engine: EnginePort, provider?: LlmProvider) =>
+const createSession = (engine: EnginePort, provider?: LlmProvider, level = 10) =>
   new GameSession({
     rules: new ChessJsRules(),
     engine,
     levels: LEVELS,
-    initialLevel: 10,
+    initialLevel: level,
     random: { next: () => 0.99 },
     ...(provider ? { providerFactory: () => provider } : {}),
   });
@@ -151,7 +151,8 @@ describe('GameSession', () => {
         }),
       ),
     };
-    const session = createSession(engine, provider);
+    // Nivel 19 no ofrece ayudas: así el motor simulado no recibe análisis extra de la barra.
+    const session = createSession(engine, provider, 19);
     session.configureAi(
       { ...DEFAULT_AI_SETTINGS, model: 'fake', inputPricePerMillion: 2, outputPricePerMillion: 10 },
       'secret',

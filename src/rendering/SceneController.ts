@@ -10,6 +10,7 @@ import { planMoveAnimation } from '../domain/animation';
 import type { GameSnapshot, Square } from '../domain/chess';
 import type { Mood } from '../domain/llm';
 import type {
+  BoardArrow,
   BoardRenderer,
   BoardRenderState,
   RenderPreferences,
@@ -35,6 +36,8 @@ export class SceneController implements BoardRenderer {
   private readonly look = new THREE.Vector2();
   private readonly board = new BoardScene();
   private readonly pieces = new THREE.Group();
+  private readonly arrowGroup = new THREE.Group();
+  private syncMode: 'animated' | 'instant' = 'animated';
   private readonly models = new Map<Square, PieceModel>();
   private readonly planStates = new Map<string, GameSnapshot>();
   private readonly factory = new PieceModelFactory();
@@ -106,7 +109,8 @@ export class SceneController implements BoardRenderer {
     this.scene.add(rim);
 
     this.environment = new SkyEnvironment(this.scene);
-    this.scene.add(this.board.group, this.pieces, this.effects.group);
+    this.scene.add(this.board.group, this.pieces, this.effects.group, this.arrowGroup);
+    this.arrowGroup.renderOrder = 6;
     this.queue = new AnimationQueue(this.startAnimation, this.finishAnimation, (active) => {
       this.renderer.domElement.dataset.animating = String(active);
       this.onAnimationActivity(active);
@@ -138,6 +142,13 @@ export class SceneController implements BoardRenderer {
 
     const plan = planMoveAnimation(this.renderedGame, state.game);
     this.renderedGame = state.game;
+    if (this.syncMode === 'instant') {
+      this.clearAnimations();
+      this.syncModels(state.game);
+      this.applyRestingExpressions();
+      this.invalidate();
+      return;
+    }
     if (plan && !this.preferences.studyMode && !this.preferences.reducedMotion) {
       this.planStates.set(plan.id, state.game);
       this.queue.enqueue(plan);
@@ -207,9 +218,75 @@ export class SceneController implements BoardRenderer {
     this.invalidate();
   }
 
+  setArrow(arrow: BoardArrow | null): void {
+    this.disposeArrow();
+    if (!arrow || arrow.from === arrow.to) {
+      this.invalidate();
+      return;
+    }
+    const start = squarePosition(arrow.from);
+    const end = squarePosition(arrow.to);
+    start.y = 0.36;
+    end.y = 0.36;
+    const direction = end.clone().sub(start);
+    const length = direction.length();
+    if (length < 0.05) {
+      this.invalidate();
+      return;
+    }
+    const headLength = Math.min(0.42, length * 0.45);
+    const shaftLength = Math.max(0.04, length - headLength);
+    const shaft = new THREE.CylinderGeometry(0.075, 0.075, shaftLength, 12);
+    shaft.translate(0, shaftLength / 2, 0);
+    const head = new THREE.ConeGeometry(0.21, headLength, 16);
+    head.translate(0, shaftLength + headLength / 2, 0);
+    const material = new THREE.MeshBasicMaterial({
+      color: 0x8ef7d0,
+      transparent: true,
+      opacity: 0.92,
+      depthTest: false,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(shaft, material);
+    const tip = new THREE.Mesh(head, material);
+    mesh.position.copy(start);
+    tip.position.copy(start);
+    const rotation = new THREE.Quaternion().setFromUnitVectors(
+      new THREE.Vector3(0, 1, 0),
+      direction.normalize(),
+    );
+    mesh.quaternion.copy(rotation);
+    tip.quaternion.copy(rotation);
+    mesh.renderOrder = 6;
+    tip.renderOrder = 6;
+    mesh.frustumCulled = false;
+    tip.frustumCulled = false;
+    this.arrowGroup.add(mesh, tip);
+    this.invalidate();
+  }
+
+  setSyncMode(mode: 'animated' | 'instant'): void {
+    if (this.syncMode === mode) return;
+    this.syncMode = mode;
+    if (mode === 'instant') this.clearAnimations();
+    if (this.latestState) {
+      this.renderedGame = this.latestState.game;
+      this.syncModels(this.latestState.game);
+      this.applyRestingExpressions();
+    }
+    this.invalidate();
+  }
+
   skipAnimation(): void {
     this.queue.skip();
     this.invalidate();
+  }
+
+  private disposeArrow(): void {
+    for (const child of [...this.arrowGroup.children]) {
+      this.arrowGroup.remove(child);
+      disposeObject(child);
+    }
   }
 
   private syncModels(game: GameSnapshot): void {
@@ -497,6 +574,7 @@ export class SceneController implements BoardRenderer {
     this.renderer.domElement.removeEventListener('pointerup', this.onPointerUp);
     this.renderer.domElement.removeEventListener('pointercancel', this.onPointerCancel);
     this.configureComposer(false);
+    this.disposeArrow();
     disposeObject(this.effects.group);
     this.board.dispose();
     this.environment.dispose();

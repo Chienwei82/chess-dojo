@@ -1,4 +1,5 @@
 import type { EngineOptions } from './ports/EnginePort';
+import type { HintStage } from './hints';
 
 export interface CandidatePolicy {
   count: number;
@@ -58,4 +59,34 @@ export function engineOptionsForLevel(level: LevelDefinition): EngineOptions {
     depth: null,
     movetimeMs: 250 + (level.id - 10) * 50,
   };
+}
+
+/**
+ * Pistas disponibles según el nivel: los niveles bajos reciben la ayuda completa y los altos se
+ * quedan sin pistas. El orden es siempre idea -> pieza -> jugada.
+ */
+export function hintStagesForLevel(level: LevelDefinition): HintStage[] {
+  if (!level.help.hints) return [];
+  if (level.id <= 6) return ['idea'];
+  if (level.id <= 12) return ['idea', 'piece'];
+  return ['idea', 'piece', 'move'];
+}
+
+/**
+ * Análisis de referencia para barras, flechas y pistas. No usa la fuerza del rival: la verdad
+ * táctica de la ayuda es siempre la del motor al máximo, independiente del nivel elegido.
+ */
+export function helpEngineOptions(): EngineOptions {
+  return {
+    multiPv: 3,
+    limitStrength: false,
+    uciElo: null,
+    skill: 20,
+    depth: 12,
+    movetimeMs: null,
+  };
+}
+
+export function levelOffersHelp(level: LevelDefinition): boolean {
+  return level.help.hints || level.help.evaluationBar || level.help.bestMoveArrow;
 }

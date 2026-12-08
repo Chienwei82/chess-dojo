@@ -2,11 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import type { MoveAnimationPlan } from '../domain/animation';
 import type { GameSnapshot, Square } from '../domain/chess';
 import type { Mood } from '../domain/llm';
+import type { BoardArrow } from '../domain/ports/BoardRenderer';
 import type { RenderQuality } from '../domain/ports/StoragePort';
 import { SceneController } from '../rendering/SceneController';
 
 interface BoardViewProps {
   game: GameSnapshot;
+  /** Posición de revisión: se muestra sin animar y sin permitir jugadas. */
+  previewGame?: GameSnapshot | null;
   selectedSquare: Square | null;
   onSquareSelect: (square: Square) => void;
   onMoveAnimation: (plan: MoveAnimationPlan) => void;
@@ -15,11 +18,13 @@ interface BoardViewProps {
   studyMode: boolean;
   reducedMotion: boolean;
   mood: Mood;
+  arrow?: BoardArrow | null;
   skipLabel: string;
 }
 
 export function BoardView({
   game,
+  previewGame = null,
   selectedSquare,
   onSquareSelect,
   onMoveAnimation,
@@ -28,6 +33,7 @@ export function BoardView({
   studyMode,
   reducedMotion,
   mood,
+  arrow = null,
   skipLabel,
 }: BoardViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -35,6 +41,7 @@ export function BoardView({
   const initialQuality = useRef(quality);
   const animationHandler = useRef(onMoveAnimation);
   const [isAnimating, setIsAnimating] = useState(false);
+  const displayed = previewGame ?? game;
 
   useEffect(() => {
     animationHandler.current = onMoveAnimation;
@@ -58,14 +65,18 @@ export function BoardView({
   }, [onSquareSelect]);
 
   useEffect(() => {
+    controllerRef.current?.setSyncMode(previewGame ? 'instant' : 'animated');
+  }, [previewGame]);
+
+  useEffect(() => {
     controllerRef.current?.update({
-      game,
+      game: displayed,
       selectedSquare,
       legalMoves: selectedSquare
-        ? game.legalMoves.filter((move) => move.from === selectedSquare)
+        ? displayed.legalMoves.filter((move) => move.from === selectedSquare)
         : [],
     });
-  }, [game, selectedSquare]);
+  }, [displayed, selectedSquare]);
 
   useEffect(() => {
     controllerRef.current?.setQuality(quality);
@@ -79,6 +90,9 @@ export function BoardView({
   useEffect(() => {
     controllerRef.current?.setView(view);
   }, [view]);
+  useEffect(() => {
+    controllerRef.current?.setArrow(arrow);
+  }, [arrow]);
 
   return (
     <div className="board-canvas" ref={containerRef}>

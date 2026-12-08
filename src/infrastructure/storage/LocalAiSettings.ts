@@ -37,4 +37,12 @@ export class LocalAiSettings {
       // Los ajustes válidos siguen aplicándose en memoria.
     }
   }
+
+  clear(): void {
+    try {
+      this.storage.removeItem(STORAGE_KEY);
+    } catch {
+      // Sin datos que borrar si el almacenamiento está bloqueado.
+    }
+  }
 }

@@ -1,16 +1,28 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { deleteAllData, exportDataBundle, importDataBundle } from '../application/dataTransfer';
+import type { GameSessionState } from '../application/GameSession';
 import type { createCompositionRoot } from '../compositionRoot';
+import { getLevel } from '../config/levels';
 import type { MoveAnimationPlan } from '../domain/animation';
 import type { MoveRecord, Square } from '../domain/chess';
+import type { TrainingMode } from '../domain/ladder';
 import type { AiSettings } from '../domain/llm';
+import type { StoredGame } from '../domain/persistence';
+import type { BoardArrow } from '../domain/ports/BoardRenderer';
 import type { RenderQuality } from '../domain/ports/StoragePort';
-import type { GameSessionState } from '../application/GameSession';
+import { hintStagesForLevel } from '../domain/levels';
 import type { Translator } from '../i18n';
 import { createTranslator, issueText } from '../i18n';
 import { AiSettingsDialog } from './AiSettingsDialog';
 import { BoardView } from './BoardView';
+import { ChatPanel } from './ChatPanel';
 import { CoachPanel } from './CoachPanel';
+import { DataPanel } from './DataPanel';
+import { FenImportPanel } from './FenImportPanel';
+import { HintPanel } from './HintPanel';
+import { LadderPanel } from './LadderPanel';
 import { PromotionDialog } from './PromotionDialog';
+import { ReviewPanel } from './ReviewPanel';
 
 type Composition = ReturnType<typeof createCompositionRoot>;
 
@@ -50,8 +62,15 @@ export function App({ composition }: { composition: Composition }) {
     keyStorage,
     storedKey,
     audioDirector,
+    reviewer,
+    chat,
+    setAi,
+    dataTransfer,
+    memoryOnly,
   } = composition;
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot);
+  const review = useSyncExternalStore(reviewer.subscribe, reviewer.getSnapshot);
+  const chatState = useSyncExternalStore(chat.subscribe, chat.getSnapshot);
   const [quality, setQuality] = useState<RenderQuality>(settings.quality);
   const [studyMode, setStudyMode] = useState(settings.studyMode);
   const [manualReducedMotion, setManualReducedMotion] = useState(settings.reducedMotion);
@@ -67,8 +86,16 @@ export function App({ composition }: { composition: Composition }) {
   const [remembered, setRemembered] = useState(storedKey.remembered);
   const [aiOpen, setAiOpen] = useState(false);
   const [view, setView] = useState<'orbit' | 'top'>(settings.studyMode ? 'top' : 'orbit');
+  const [lastGame, setLastGame] = useState<StoredGame | null>(null);
+  const [reviewPly, setReviewPly] = useState<number | null>(null);
+  const [dataStatus, setDataStatus] = useState<string | null>(null);
   const historyEndRef = useRef<HTMLDivElement>(null);
-  const onSquareSelect = useCallback((square: Square) => session.selectSquare(square), [session]);
+  const onSquareSelect = useCallback(
+    (square: Square) => {
+      if (reviewPly === null) session.selectSquare(square);
+    },
+    [session, reviewPly],
+  );
   const onMoveAnimation = useCallback(
     (plan: MoveAnimationPlan) => audioDirector.notifyMoveAnimation(plan),
     [audioDirector],
@@ -95,7 +122,7 @@ export function App({ composition }: { composition: Composition }) {
   const saveAi = (next: AiSettings, key: string, remember: boolean) => {
     aiStorage.save(next);
     keyStorage.save(key, remember);
-    session.configureAi(next, key);
+    setAi(next, key);
     setAiConfig(next);
     setApiKey(key);
     setRemembered(remember);
@@ -103,7 +130,7 @@ export function App({ composition }: { composition: Composition }) {
   };
   const forgetAi = () => {
     keyStorage.forget();
-    session.configureAi(aiConfig, '');
+    setAi(aiConfig, '');
     setApiKey('');
     setRemembered(false);
   };
@@ -112,8 +139,22 @@ export function App({ composition }: { composition: Composition }) {
     () => () => {
       session.dispose();
       audioDirector.dispose();
+      reviewer.cancel();
+      chat.cancel();
     },
-    [session, audioDirector],
+    [session, audioDirector, reviewer, chat],
+  );
+  useEffect(() => {
+    void session.hydrate();
+  }, [session]);
+  useEffect(
+    () =>
+      session.onGameOver((game) => {
+        setLastGame(game);
+        reviewer.reset();
+        setReviewPly(null);
+      }),
+    [session, reviewer],
   );
   useEffect(() => {
     audioDirector.setAnimationsEnabled(!studyMode && !reducedMotion);
@@ -127,6 +168,7 @@ export function App({ composition }: { composition: Composition }) {
   useEffect(() => {
     storage.saveSettings({
       level: state.level.id,
+      mode: state.mode,
       quality,
       studyMode,
       reducedMotion: manualReducedMotion,
@@ -142,17 +184,79 @@ export function App({ composition }: { composition: Composition }) {
     musicVolume,
     sfxEnabled,
     state.level.id,
+    state.mode,
     storage,
   ]);
   useEffect(() => {
     historyEndRef.current?.scrollIntoView({ block: 'nearest' });
   }, [state.game.history.length]);
-
   const rows = Array.from({ length: Math.ceil(state.game.history.length / 2) }, (_, index) => ({
     number: index + 1,
     white: state.game.history[index * 2],
     black: state.game.history[index * 2 + 1],
   }));
+  const stages = hintStagesForLevel(state.level);
+  const userCanMove = state.game.turn === 'w' && !state.game.isGameOver;
+  const historyLength = state.game.history.length;
+  const previewGame = useMemo(
+    () => (reviewPly === null || historyLength === 0 ? null : session.previewPly(reviewPly)),
+    [reviewPly, session, historyLength],
+  );
+  const arrow = useMemo<BoardArrow | null>(() => {
+    const best = state.insight?.bestMove;
+    if (previewGame || !best || !state.level.help.bestMoveArrow) return null;
+    return { from: best.from, to: best.to };
+  }, [previewGame, state.insight, state.level.help.bestMoveArrow]);
+
+  const startReview = () => {
+    if (!lastGame) return;
+    setReviewPly(lastGame.history.length);
+    void reviewer.review({
+      game: lastGame,
+      settings: aiConfig,
+      level: getLevel(lastGame.level),
+    });
+  };
+
+  const exportData = async (): Promise<void> => {
+    try {
+      const bundle = await exportDataBundle(dataTransfer, {
+        settings: {
+          level: state.level.id,
+          mode: state.mode,
+          quality,
+          studyMode,
+          reducedMotion: manualReducedMotion,
+          musicEnabled,
+          musicVolume,
+          sfxEnabled,
+        },
+        aiSettings: aiConfig,
+        progress: state.ladder,
+      });
+      download('chess-dojo-backup.json', JSON.stringify(bundle, null, 2), 'application/json');
+      setDataStatus(t('dataExport'));
+    } catch {
+      setDataStatus(t('unknownError'));
+    }
+  };
+
+  const importData = async (file: File): Promise<void> => {
+    try {
+      const text = await file.text();
+      const summary = await importDataBundle(text, dataTransfer);
+      setDataStatus(t('dataImported', { games: summary.games, reviews: summary.reviews }));
+      window.setTimeout(() => window.location.reload(), 900);
+    } catch {
+      setDataStatus(t('dataImportError'));
+    }
+  };
+
+  const removeAllData = async (): Promise<void> => {
+    await deleteAllData(dataTransfer);
+    setDataStatus(t('dataDeleted'));
+    window.setTimeout(() => window.location.reload(), 900);
+  };
 
   return (
     <div className="app-shell">
@@ -208,6 +312,7 @@ export function App({ composition }: { composition: Composition }) {
           </div>
           <BoardView
             game={state.game}
+            previewGame={previewGame}
             selectedSquare={state.turn.selectedSquare}
             onSquareSelect={onSquareSelect}
             onMoveAnimation={onMoveAnimation}
@@ -216,7 +321,21 @@ export function App({ composition }: { composition: Composition }) {
             studyMode={studyMode}
             reducedMotion={reducedMotion}
             mood={state.comments.at(-1)?.mood ?? 'neutral'}
+            arrow={arrow}
             skipLabel={t('skipAnimation')}
+          />
+          <HintPanel
+            bar={state.insight?.bar ?? null}
+            hint={state.hint}
+            stages={stages}
+            bestMove={state.insight?.bestMove ?? null}
+            showBar={state.level.help.evaluationBar}
+            showArrow={state.level.help.bestMoveArrow}
+            disabled={!userCanMove}
+            settings={aiConfig}
+            onRequestHint={() => session.requestHint()}
+            onClearHint={() => session.clearHint()}
+            t={t}
           />
           <p className="board-help">{t('boardHelp')}</p>
         </section>
@@ -241,6 +360,7 @@ export function App({ composition }: { composition: Composition }) {
               max="21"
               step="1"
               value={state.level.id}
+              disabled={state.mode === 'ladder'}
               onChange={(event) => session.setLevel(Number(event.target.value))}
             />
             <div className="range-labels">
@@ -256,6 +376,8 @@ export function App({ composition }: { composition: Composition }) {
               onClick={() => {
                 audioDirector.playUi();
                 session.newGame();
+                chat.reset();
+                setReviewPly(null);
               }}
             >
               {t('newGame')}
@@ -283,11 +405,57 @@ export function App({ composition }: { composition: Composition }) {
               {t('retry', { retry: state.retry.retry ?? 0, error: issueText(t, state.retry) })}
             </p>
           )}
+
           <CoachPanel
             comments={state.comments}
             usage={state.usage}
             settings={aiConfig}
             onRequestComment={(id) => session.requestCoachComment(id)}
+            t={t}
+          />
+
+          <ChatPanel
+            state={chatState}
+            legalMoves={userCanMove ? state.game.legalMoves : []}
+            settings={aiConfig}
+            hasProvider={Boolean(apiKey && aiConfig.model)}
+            disabled={!userCanMove}
+            onAsk={(move, question) => {
+              void chat.ask({
+                question,
+                query: {
+                  move,
+                  fen: state.game.fen,
+                  sideToMove: state.game.turn,
+                  ply: state.game.history.length + 1,
+                },
+                history: state.game.history,
+                level: state.level,
+                settings: aiConfig,
+              });
+            }}
+            onCancel={() => chat.cancel()}
+            t={t}
+          />
+
+          <ReviewPanel
+            state={review}
+            hasFinishedGame={lastGame !== null}
+            totalPlies={lastGame?.history.length ?? state.game.history.length}
+            cursor={reviewPly}
+            settings={aiConfig}
+            onStart={startReview}
+            onCancel={() => reviewer.cancel()}
+            onNavigate={(ply) => setReviewPly(ply)}
+            onExit={() => setReviewPly(null)}
+            t={t}
+          />
+
+          <LadderPanel
+            mode={state.mode}
+            progress={state.ladder}
+            lastResult={state.lastResult}
+            onMode={(mode: TrainingMode) => session.setMode(mode)}
             t={t}
           />
 
@@ -340,6 +508,17 @@ export function App({ composition }: { composition: Composition }) {
               {t('currentFen')}
               <input readOnly value={state.game.fen} onFocus={(event) => event.target.select()} />
             </label>
+            <FenImportPanel
+              onLoad={(fen) => {
+                const loaded = session.loadFen(fen);
+                if (loaded) {
+                  chat.reset();
+                  setReviewPly(null);
+                }
+                return loaded;
+              }}
+              t={t}
+            />
           </section>
 
           <section className="panel-section settings-section">
@@ -408,6 +587,15 @@ export function App({ composition }: { composition: Composition }) {
             />
             <small>{t('audioHelp')}</small>
           </section>
+
+          <DataPanel
+            memoryOnly={memoryOnly}
+            status={dataStatus}
+            onExport={() => void exportData()}
+            onImport={(file) => void importData(file)}
+            onDelete={() => void removeAllData()}
+            t={t}
+          />
         </aside>
       </main>
 

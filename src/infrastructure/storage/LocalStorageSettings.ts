@@ -1,8 +1,11 @@
 import { clampVolume } from '../../domain/audio';
+import type { TrainingMode } from '../../domain/ladder';
+import { clampLevel } from '../../domain/ladder';
 import type { RenderQuality, SimpleSettings, StoragePort } from '../../domain/ports/StoragePort';
 
 const STORAGE_KEY = 'chess-dojo:settings:v1';
 const QUALITIES: RenderQuality[] = ['low', 'medium', 'high'];
+const MODES: TrainingMode[] = ['manual', 'ladder'];
 
 export class LocalStorageSettings implements StoragePort {
   constructor(private readonly storage: Storage) {}
@@ -14,12 +17,11 @@ export class LocalStorageSettings implements StoragePort {
       const value = raw as Partial<SimpleSettings>;
       return {
         level:
-          typeof value.level === 'number' &&
-          Number.isInteger(value.level) &&
-          value.level >= 1 &&
-          value.level <= 21
-            ? value.level
+          typeof value.level === 'number' && Number.isInteger(value.level) && value.level >= 1
+            ? clampLevel(value.level)
             : defaults.level,
+        mode:
+          typeof value.mode === 'string' && MODES.includes(value.mode) ? value.mode : defaults.mode,
         quality:
           typeof value.quality === 'string' && QUALITIES.includes(value.quality)
             ? value.quality
@@ -45,6 +47,14 @@ export class LocalStorageSettings implements StoragePort {
       this.storage.setItem(STORAGE_KEY, JSON.stringify(settings));
     } catch {
       // Los ajustes siguen funcionando en memoria si el navegador bloquea localStorage.
+    }
+  }
+
+  clearSettings(): void {
+    try {
+      this.storage.removeItem(STORAGE_KEY);
+    } catch {
+      // Sin datos que borrar si el almacenamiento está bloqueado.
     }
   }
 }

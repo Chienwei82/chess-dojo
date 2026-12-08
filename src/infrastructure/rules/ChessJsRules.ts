@@ -66,40 +66,49 @@ export class ChessJsRules implements RulesPort {
     return move ? toRecord(move) : null;
   }
 
+  replay(startFen: string | null, moves: readonly MoveInput[]): GameSnapshot {
+    const board = new Chess(startFen ?? undefined);
+    for (const move of moves) board.move(move);
+    return this.snapshotOf(board);
+  }
+
   getSnapshot(): GameSnapshot {
-    const history = this.chess.history({ verbose: true }).map(toRecord);
-    const board = this.chess
+    return this.snapshotOf(this.chess);
+  }
+
+  private snapshotOf(chess: Chess): GameSnapshot {
+    const history = chess.history({ verbose: true }).map(toRecord);
+    const board = chess
       .board()
       .flat()
       .filter((piece) => piece !== null);
-    const status = this.getStatus();
-    const checkedKing = this.chess.isCheck()
-      ? (board.find((piece) => piece.type === 'k' && piece.color === this.chess.turn())?.square ??
-        null)
+    const status = statusOf(chess);
+    const checkedKing = chess.isCheck()
+      ? (board.find((piece) => piece.type === 'k' && piece.color === chess.turn())?.square ?? null)
       : null;
 
     return {
-      fen: this.chess.fen(),
-      pgn: this.chess.pgn(),
-      turn: this.chess.turn(),
+      fen: chess.fen(),
+      pgn: chess.pgn(),
+      turn: chess.turn(),
       board,
       history,
-      legalMoves: this.getLegalMoves(),
+      legalMoves: chess.moves({ verbose: true }).map(toRecord),
       lastMove: history.at(-1) ?? null,
       status,
-      isGameOver: this.chess.isGameOver(),
+      isGameOver: chess.isGameOver(),
       checkedKing,
     };
   }
+}
 
-  private getStatus(): GameStatus {
-    if (this.chess.isCheckmate()) return 'checkmate';
-    if (this.chess.isStalemate()) return 'stalemate';
-    if (this.chess.isThreefoldRepetition()) return 'draw-repetition';
-    if (this.chess.isInsufficientMaterial()) return 'draw-insufficient-material';
-    if (this.chess.isDrawByFiftyMoves()) return 'draw-fifty-move';
-    if (this.chess.isDraw()) return 'draw';
-    if (this.chess.isCheck()) return 'check';
-    return 'playing';
-  }
+function statusOf(chess: Chess): GameStatus {
+  if (chess.isCheckmate()) return 'checkmate';
+  if (chess.isStalemate()) return 'stalemate';
+  if (chess.isThreefoldRepetition()) return 'draw-repetition';
+  if (chess.isInsufficientMaterial()) return 'draw-insufficient-material';
+  if (chess.isDrawByFiftyMoves()) return 'draw-fifty-move';
+  if (chess.isDraw()) return 'draw';
+  if (chess.isCheck()) return 'check';
+  return 'playing';
 }
