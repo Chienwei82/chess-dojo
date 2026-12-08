@@ -1,3 +1,4 @@
+import { clampVolume } from '../../domain/audio';
 import type { RenderQuality, SimpleSettings, StoragePort } from '../../domain/ports/StoragePort';
 
 const STORAGE_KEY = 'chess-dojo:settings:v1';
@@ -26,6 +27,13 @@ export class LocalStorageSettings implements StoragePort {
         studyMode: typeof value.studyMode === 'boolean' ? value.studyMode : defaults.studyMode,
         reducedMotion:
           typeof value.reducedMotion === 'boolean' ? value.reducedMotion : defaults.reducedMotion,
+        musicEnabled:
+          typeof value.musicEnabled === 'boolean' ? value.musicEnabled : defaults.musicEnabled,
+        musicVolume:
+          typeof value.musicVolume === 'number' && Number.isFinite(value.musicVolume)
+            ? clampVolume(value.musicVolume)
+            : defaults.musicVolume,
+        sfxEnabled: typeof value.sfxEnabled === 'boolean' ? value.sfxEnabled : defaults.sfxEnabled,
       };
     } catch {
       return defaults;

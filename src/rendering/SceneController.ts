@@ -61,6 +61,7 @@ export class SceneController implements BoardRenderer {
     private readonly onSquareSelect: (square: Square) => void,
     quality: RenderQuality,
     private readonly onAnimationActivity: (active: boolean) => void = () => {},
+    private readonly onAnimationStart: (plan: MoveAnimationPlan) => void = () => {},
   ) {
     this.quality = quality;
     this.renderer = new THREE.WebGLRenderer({
@@ -238,6 +239,7 @@ export class SceneController implements BoardRenderer {
 
   private readonly startAnimation = (plan: MoveAnimationPlan): void => {
     this.activePlan = plan;
+    this.onAnimationStart(plan);
     this.models.forEach((model) => model.resetPose());
     this.models
       .get(plan.move.from)

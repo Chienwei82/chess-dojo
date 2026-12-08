@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { createCompositionRoot } from '../compositionRoot';
+import type { MoveAnimationPlan } from '../domain/animation';
 import type { MoveRecord, Square } from '../domain/chess';
 import type { AiSettings } from '../domain/llm';
 import type { RenderQuality } from '../domain/ports/StoragePort';
@@ -40,11 +41,23 @@ function statusText(state: GameSessionState, t: Translator): string {
 }
 
 export function App({ composition }: { composition: Composition }) {
-  const { session, storage, settings, aiStorage, aiSettings, keyStorage, storedKey } = composition;
+  const {
+    session,
+    storage,
+    settings,
+    aiStorage,
+    aiSettings,
+    keyStorage,
+    storedKey,
+    audioDirector,
+  } = composition;
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot);
   const [quality, setQuality] = useState<RenderQuality>(settings.quality);
   const [studyMode, setStudyMode] = useState(settings.studyMode);
   const [manualReducedMotion, setManualReducedMotion] = useState(settings.reducedMotion);
+  const [musicEnabled, setMusicEnabled] = useState(settings.musicEnabled);
+  const [sfxEnabled, setSfxEnabled] = useState(settings.sfxEnabled);
+  const [musicVolume, setMusicVolume] = useState(settings.musicVolume);
   const [systemReducedMotion, setSystemReducedMotion] = useState(
     () => window.matchMedia('(prefers-reduced-motion: reduce)').matches,
   );
@@ -56,9 +69,28 @@ export function App({ composition }: { composition: Composition }) {
   const [view, setView] = useState<'orbit' | 'top'>(settings.studyMode ? 'top' : 'orbit');
   const historyEndRef = useRef<HTMLDivElement>(null);
   const onSquareSelect = useCallback((square: Square) => session.selectSquare(square), [session]);
+  const onMoveAnimation = useCallback(
+    (plan: MoveAnimationPlan) => audioDirector.notifyMoveAnimation(plan),
+    [audioDirector],
+  );
   const t = createTranslator(aiConfig.language);
   const displaySan = (move: MoveRecord) =>
     aiConfig.notation === 'es' ? move.localizedSan : move.san;
+
+  const toggleMusic = () => {
+    const next = !musicEnabled;
+    setMusicEnabled(next);
+    // Primer toque: crea o reanuda el AudioContext respetando la política de autoplay.
+    audioDirector.setMusicEnabled(next);
+  };
+  const toggleSfx = (enabled: boolean) => {
+    setSfxEnabled(enabled);
+    audioDirector.setSfxEnabled(enabled);
+  };
+  const changeVolume = (volume: number) => {
+    setMusicVolume(volume);
+    audioDirector.setVolume(volume);
+  };
 
   const saveAi = (next: AiSettings, key: string, remember: boolean) => {
     aiStorage.save(next);
@@ -76,7 +108,16 @@ export function App({ composition }: { composition: Composition }) {
     setRemembered(false);
   };
 
-  useEffect(() => () => session.dispose(), [session]);
+  useEffect(
+    () => () => {
+      session.dispose();
+      audioDirector.dispose();
+    },
+    [session, audioDirector],
+  );
+  useEffect(() => {
+    audioDirector.setAnimationsEnabled(!studyMode && !reducedMotion);
+  }, [audioDirector, studyMode, reducedMotion]);
   useEffect(() => {
     const media = window.matchMedia('(prefers-reduced-motion: reduce)');
     const update = () => setSystemReducedMotion(media.matches);
@@ -89,8 +130,20 @@ export function App({ composition }: { composition: Composition }) {
       quality,
       studyMode,
       reducedMotion: manualReducedMotion,
+      musicEnabled,
+      musicVolume,
+      sfxEnabled,
     });
-  }, [quality, studyMode, manualReducedMotion, state.level.id, storage]);
+  }, [
+    quality,
+    studyMode,
+    manualReducedMotion,
+    musicEnabled,
+    musicVolume,
+    sfxEnabled,
+    state.level.id,
+    storage,
+  ]);
   useEffect(() => {
     historyEndRef.current?.scrollIntoView({ block: 'nearest' });
   }, [state.game.history.length]);
@@ -112,6 +165,16 @@ export function App({ composition }: { composition: Composition }) {
         </div>
         <div className="header-actions">
           <span className="local-badge">{t('byok')}</span>
+          <button
+            className={`audio-button${musicEnabled ? ' active' : ''}`}
+            type="button"
+            aria-pressed={musicEnabled}
+            aria-label={t('musicToggle')}
+            title={t('musicToggle')}
+            onClick={toggleMusic}
+          >
+            <span aria-hidden="true">♪</span>
+          </button>
           <button className="button-secondary" type="button" onClick={() => setAiOpen(true)}>
             {t('aiSettings')}
           </button>
@@ -147,6 +210,7 @@ export function App({ composition }: { composition: Composition }) {
             game={state.game}
             selectedSquare={state.turn.selectedSquare}
             onSquareSelect={onSquareSelect}
+            onMoveAnimation={onMoveAnimation}
             quality={quality}
             view={view}
             studyMode={studyMode}
@@ -186,14 +250,24 @@ export function App({ composition }: { composition: Composition }) {
           </section>
 
           <div className="action-grid">
-            <button className="button-primary" type="button" onClick={() => session.newGame()}>
+            <button
+              className="button-primary"
+              type="button"
+              onClick={() => {
+                audioDirector.playUi();
+                session.newGame();
+              }}
+            >
               {t('newGame')}
             </button>
             <button
               className="button-secondary"
               type="button"
               disabled={state.game.history.length === 0}
-              onClick={() => session.undo()}
+              onClick={() => {
+                audioDirector.playUi();
+                session.undo();
+              }}
             >
               {t('undo')}
             </button>
@@ -302,6 +376,37 @@ export function App({ composition }: { composition: Composition }) {
               {t('reduceMotion')}
             </label>
             {systemReducedMotion && <small>{t('systemReducedMotion')}</small>}
+          </section>
+
+          <section className="panel-section settings-section audio-section">
+            <h2>{t('audioSection')}</h2>
+            <button
+              className={`audio-toggle${musicEnabled ? ' active' : ''}`}
+              type="button"
+              aria-pressed={musicEnabled}
+              onClick={toggleMusic}
+            >
+              {musicEnabled ? t('musicOn') : t('musicOff')}
+            </button>
+            <label className="visual-toggle">
+              <input
+                type="checkbox"
+                checked={sfxEnabled}
+                onChange={(event) => toggleSfx(event.target.checked)}
+              />
+              {t('sfxToggle')}
+            </label>
+            <label htmlFor="music-volume">{t('musicVolume')}</label>
+            <input
+              id="music-volume"
+              type="range"
+              min="0"
+              max="1"
+              step="0.05"
+              value={musicVolume}
+              onChange={(event) => changeVolume(Number(event.target.value))}
+            />
+            <small>{t('audioHelp')}</small>
           </section>
         </aside>
       </main>

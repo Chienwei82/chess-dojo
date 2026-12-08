@@ -403,6 +403,45 @@ h2 {
   align-items: center;
   gap: 10px;
 }
+.audio-button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  min-height: 44px;
+  border: 1px solid #3a4c61;
+  border-radius: 9px;
+  color: var(--muted);
+  background: var(--panel-soft);
+  font-size: 1.1rem;
+}
+.audio-button.active {
+  border-color: #e7bc6a;
+  color: #251b0d;
+  background: var(--accent);
+}
+.audio-section h2 {
+  margin-bottom: 10px;
+}
+.audio-toggle {
+  width: 100%;
+  min-height: 44px;
+  margin-bottom: 6px;
+  border: 1px solid #3a4c61;
+  border-radius: 9px;
+  color: #e6edf5;
+  background: var(--panel-soft);
+  font-weight: 700;
+}
+.audio-toggle.active {
+  border-color: #e7bc6a;
+  color: #251b0d;
+  background: var(--accent);
+}
+.audio-section input[type='range'] {
+  width: 100%;
+  accent-color: var(--accent);
+}
 .coach-section {
   background: #101b28;
 }

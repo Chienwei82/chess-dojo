@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { MoveAnimationPlan } from '../domain/animation';
 import type { GameSnapshot, Square } from '../domain/chess';
 import type { Mood } from '../domain/llm';
 import type { RenderQuality } from '../domain/ports/StoragePort';
@@ -8,6 +9,7 @@ interface BoardViewProps {
   game: GameSnapshot;
   selectedSquare: Square | null;
   onSquareSelect: (square: Square) => void;
+  onMoveAnimation: (plan: MoveAnimationPlan) => void;
   quality: RenderQuality;
   view: 'orbit' | 'top';
   studyMode: boolean;
@@ -20,6 +22,7 @@ export function BoardView({
   game,
   selectedSquare,
   onSquareSelect,
+  onMoveAnimation,
   quality,
   view,
   studyMode,
@@ -30,7 +33,12 @@ export function BoardView({
   const containerRef = useRef<HTMLDivElement>(null);
   const controllerRef = useRef<SceneController | null>(null);
   const initialQuality = useRef(quality);
+  const animationHandler = useRef(onMoveAnimation);
   const [isAnimating, setIsAnimating] = useState(false);
+
+  useEffect(() => {
+    animationHandler.current = onMoveAnimation;
+  }, [onMoveAnimation]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -40,6 +48,7 @@ export function BoardView({
       onSquareSelect,
       initialQuality.current,
       setIsAnimating,
+      (plan) => animationHandler.current(plan),
     );
     controllerRef.current = controller;
     return () => {

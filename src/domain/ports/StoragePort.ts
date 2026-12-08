@@ -1,6 +1,8 @@
+import type { AudioSettings } from '../audio';
+
 export type RenderQuality = 'low' | 'medium' | 'high';
 
-export interface SimpleSettings {
+export interface SimpleSettings extends AudioSettings {
   level: number;
   quality: RenderQuality;
   studyMode: boolean;
