@@ -1,5 +1,6 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { GameSnapshot, Square } from '../domain/chess';
+import type { Mood } from '../domain/llm';
 import type { RenderQuality } from '../domain/ports/StoragePort';
 import { SceneController } from '../rendering/SceneController';
 
@@ -9,17 +10,37 @@ interface BoardViewProps {
   onSquareSelect: (square: Square) => void;
   quality: RenderQuality;
   view: 'orbit' | 'top';
+  studyMode: boolean;
+  reducedMotion: boolean;
+  mood: Mood;
+  skipLabel: string;
 }
 
-export function BoardView({ game, selectedSquare, onSquareSelect, quality, view }: BoardViewProps) {
+export function BoardView({
+  game,
+  selectedSquare,
+  onSquareSelect,
+  quality,
+  view,
+  studyMode,
+  reducedMotion,
+  mood,
+  skipLabel,
+}: BoardViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const controllerRef = useRef<SceneController | null>(null);
   const initialQuality = useRef(quality);
+  const [isAnimating, setIsAnimating] = useState(false);
 
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
-    const controller = new SceneController(container, onSquareSelect, initialQuality.current);
+    const controller = new SceneController(
+      container,
+      onSquareSelect,
+      initialQuality.current,
+      setIsAnimating,
+    );
     controllerRef.current = controller;
     return () => {
       controller.dispose();
@@ -37,8 +58,30 @@ export function BoardView({ game, selectedSquare, onSquareSelect, quality, view 
     });
   }, [game, selectedSquare]);
 
-  useEffect(() => controllerRef.current?.setQuality(quality), [quality]);
-  useEffect(() => controllerRef.current?.setView(view), [view]);
+  useEffect(() => {
+    controllerRef.current?.setQuality(quality);
+  }, [quality]);
+  useEffect(() => {
+    controllerRef.current?.setPreferences({ studyMode, reducedMotion });
+  }, [studyMode, reducedMotion]);
+  useEffect(() => {
+    controllerRef.current?.setMood(mood);
+  }, [mood]);
+  useEffect(() => {
+    controllerRef.current?.setView(view);
+  }, [view]);
 
-  return <div className="board-canvas" ref={containerRef} />;
+  return (
+    <div className="board-canvas" ref={containerRef}>
+      {isAnimating && (
+        <button
+          className="skip-animation"
+          type="button"
+          onClick={() => controllerRef.current?.skipAnimation()}
+        >
+          {skipLabel}
+        </button>
+      )}
+    </div>
+  );
 }

@@ -2,7 +2,7 @@
 
 La fuente de verdad es `docs/SPEC.md`. Estas reglas operativas implementan su §14.
 
-1. Lee `docs/SPEC.md` completo antes de cada fase y limita los cambios al alcance solicitado. La FASE 1 no incluye LLM, música, arte anime final, persistencia de partidas, pistas ni revisión.
+1. Lee `docs/SPEC.md` completo antes de cada fase y limita los cambios al alcance solicitado. Las fases 1–3 están implementadas; la FASE 3 no incluye música, pistas, revisión, arte final en `.glb` ni persistencia de partidas.
 2. Escribe pruebas Vitest junto con cada pieza de dominio o aplicación. El dominio debe permanecer en TypeScript puro, sin React, Three.js ni APIs del navegador.
 3. No añadas dependencias fuera de las previstas en el SPEC sin justificarlas antes en `docs/DECISIONS.md`.
 4. Respeta los puertos y la inyección manual del composition root. chess.js valida todas las reglas; Stockfish solo analiza. Ninguna interfaz visual ni rival puede introducir jugadas ilegales.

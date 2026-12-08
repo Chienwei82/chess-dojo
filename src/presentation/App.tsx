@@ -43,11 +43,17 @@ export function App({ composition }: { composition: Composition }) {
   const { session, storage, settings, aiStorage, aiSettings, keyStorage, storedKey } = composition;
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot);
   const [quality, setQuality] = useState<RenderQuality>(settings.quality);
+  const [studyMode, setStudyMode] = useState(settings.studyMode);
+  const [manualReducedMotion, setManualReducedMotion] = useState(settings.reducedMotion);
+  const [systemReducedMotion, setSystemReducedMotion] = useState(
+    () => window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+  );
+  const reducedMotion = manualReducedMotion || systemReducedMotion;
   const [aiConfig, setAiConfig] = useState<AiSettings>(aiSettings);
   const [apiKey, setApiKey] = useState(storedKey.key);
   const [remembered, setRemembered] = useState(storedKey.remembered);
   const [aiOpen, setAiOpen] = useState(false);
-  const [view, setView] = useState<'orbit' | 'top'>('orbit');
+  const [view, setView] = useState<'orbit' | 'top'>(settings.studyMode ? 'top' : 'orbit');
   const historyEndRef = useRef<HTMLDivElement>(null);
   const onSquareSelect = useCallback((square: Square) => session.selectSquare(square), [session]);
   const t = createTranslator(aiConfig.language);
@@ -71,14 +77,23 @@ export function App({ composition }: { composition: Composition }) {
   };
 
   useEffect(() => () => session.dispose(), [session]);
-  useEffect(
-    () => storage.saveSettings({ level: state.level.id, quality }),
-    [quality, state.level.id, storage],
-  );
-  useEffect(
-    () => historyEndRef.current?.scrollIntoView({ block: 'nearest' }),
-    [state.game.history.length],
-  );
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const update = () => setSystemReducedMotion(media.matches);
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
+  useEffect(() => {
+    storage.saveSettings({
+      level: state.level.id,
+      quality,
+      studyMode,
+      reducedMotion: manualReducedMotion,
+    });
+  }, [quality, studyMode, manualReducedMotion, state.level.id, storage]);
+  useEffect(() => {
+    historyEndRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [state.game.history.length]);
 
   const rows = Array.from({ length: Math.ceil(state.game.history.length / 2) }, (_, index) => ({
     number: index + 1,
@@ -113,6 +128,7 @@ export function App({ composition }: { composition: Composition }) {
               <button
                 type="button"
                 className={view === 'orbit' ? 'active' : ''}
+                disabled={studyMode}
                 onClick={() => setView('orbit')}
               >
                 3D
@@ -120,6 +136,7 @@ export function App({ composition }: { composition: Composition }) {
               <button
                 type="button"
                 className={view === 'top' ? 'active' : ''}
+                disabled={studyMode}
                 onClick={() => setView('top')}
               >
                 {t('top')}
@@ -132,6 +149,10 @@ export function App({ composition }: { composition: Composition }) {
             onSquareSelect={onSquareSelect}
             quality={quality}
             view={view}
+            studyMode={studyMode}
+            reducedMotion={reducedMotion}
+            mood={state.comments.at(-1)?.mood ?? 'neutral'}
+            skipLabel={t('skipAnimation')}
           />
           <p className="board-help">{t('boardHelp')}</p>
         </section>
@@ -259,6 +280,28 @@ export function App({ composition }: { composition: Composition }) {
               <option value="high">{t('qualityHigh')}</option>
             </select>
             <small>{t('qualityHelp')}</small>
+            <label className="visual-toggle">
+              <input
+                type="checkbox"
+                checked={studyMode}
+                onChange={(event) => {
+                  const enabled = event.target.checked;
+                  setStudyMode(enabled);
+                  if (enabled) setView('top');
+                }}
+              />
+              {t('studyMode')}
+            </label>
+            <small>{t('studyHelp')}</small>
+            <label className="visual-toggle">
+              <input
+                type="checkbox"
+                checked={manualReducedMotion}
+                onChange={(event) => setManualReducedMotion(event.target.checked)}
+              />
+              {t('reduceMotion')}
+            </label>
+            {systemReducedMotion && <small>{t('systemReducedMotion')}</small>}
           </section>
         </aside>
       </main>

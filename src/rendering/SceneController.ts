@@ -1,31 +1,28 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import type { Square } from '../domain/chess';
-import { FILES } from '../domain/chess';
-import type { BoardRenderer, BoardRenderState } from '../domain/ports/BoardRenderer';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { AnimationQueue } from '../application/AnimationQueue';
+import type { MoveAnimationPlan } from '../domain/animation';
+import { planMoveAnimation } from '../domain/animation';
+import type { GameSnapshot, Square } from '../domain/chess';
+import type { Mood } from '../domain/llm';
+import type {
+  BoardRenderer,
+  BoardRenderState,
+  RenderPreferences,
+} from '../domain/ports/BoardRenderer';
 import type { RenderQuality } from '../domain/ports/StoragePort';
+import { qualityProfile } from '../domain/visualSettings';
+import { isMobileDevice } from '../infrastructure/browser/quality';
+import { BoardScene, squarePosition } from './BoardScene';
+import { disposeObject } from './dispose';
+import { ImpactEffects } from './ImpactEffects';
+import type { PieceModel } from './PieceModel';
 import { PieceModelFactory } from './PieceModelFactory';
-
-const LIGHT_SQUARE = 0xd9cbb2;
-const DARK_SQUARE = 0x65788b;
-
-function squarePosition(square: Square): THREE.Vector3 {
-  const file = FILES.indexOf(square[0] as (typeof FILES)[number]);
-  const rank = Number(square[1]);
-  return new THREE.Vector3(file - 3.5, 0, 4.5 - rank);
-}
-
-function clearGeometry(group: THREE.Group, includeMaterials = false): void {
-  group.traverse((object) => {
-    if (object instanceof THREE.Mesh) {
-      (object.geometry as THREE.BufferGeometry).dispose();
-      if (includeMaterials && !Array.isArray(object.material)) {
-        (object.material as THREE.Material).dispose();
-      }
-    }
-  });
-  group.clear();
-}
+import { SkyEnvironment } from './SkyEnvironment';
 
 export class SceneController implements BoardRenderer {
   private readonly scene = new THREE.Scene();
@@ -35,33 +32,55 @@ export class SceneController implements BoardRenderer {
   private readonly resizeObserver: ResizeObserver;
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointer = new THREE.Vector2();
-  private readonly board = new THREE.Group();
+  private readonly look = new THREE.Vector2();
+  private readonly board = new BoardScene();
   private readonly pieces = new THREE.Group();
-  private readonly highlights = new THREE.Group();
-  private readonly tiles = new Map<Square, THREE.Mesh<THREE.BoxGeometry, THREE.MeshToonMaterial>>();
+  private readonly models = new Map<Square, PieceModel>();
+  private readonly planStates = new Map<string, GameSnapshot>();
   private readonly factory = new PieceModelFactory();
+  private readonly environment: SkyEnvironment;
+  private readonly effects = new ImpactEffects();
+  private readonly queue: AnimationQueue;
+  private readonly sun = new THREE.DirectionalLight(0xffd0a6, 3.1);
   private pointerStart: { x: number; y: number } | null = null;
   private frame = 0;
   private disposed = false;
+  private quality: RenderQuality;
+  private preferences: RenderPreferences = { studyMode: false, reducedMotion: false };
+  private latestState: BoardRenderState | null = null;
+  private renderedGame: GameSnapshot | null = null;
+  private activePlan: MoveAnimationPlan | null = null;
+  private mood: Mood = 'neutral';
+  private view: 'orbit' | 'top' = 'orbit';
+  private composer: EffectComposer | null = null;
+  private bloomPass: UnrealBloomPass | null = null;
+  private outputPass: OutputPass | null = null;
 
   constructor(
     private readonly container: HTMLElement,
     private readonly onSquareSelect: (square: Square) => void,
     quality: RenderQuality,
+    private readonly onAnimationActivity: (active: boolean) => void = () => {},
   ) {
-    this.scene.background = new THREE.Color(0x172131);
-    this.scene.fog = new THREE.Fog(0x172131, 16, 30);
-    this.renderer = new THREE.WebGLRenderer({ antialias: quality !== 'low' });
+    this.quality = quality;
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: quality !== 'low',
+      powerPreference: 'high-performance',
+    });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 0.88;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.domElement.setAttribute('aria-label', 'Tablero de ajedrez interactivo');
     this.renderer.domElement.setAttribute('role', 'application');
+    this.renderer.domElement.tabIndex = 0;
     this.renderer.domElement.style.touchAction = 'none';
     container.append(this.renderer.domElement);
 
     this.camera.position.set(0, 8.5, 10.5);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
+    this.controls.dampingFactor = 0.08;
     this.controls.enablePan = false;
     this.controls.minDistance = 8;
     this.controls.maxDistance = 18;
@@ -69,152 +88,284 @@ export class SceneController implements BoardRenderer {
     this.controls.maxPolarAngle = Math.PI * 0.44;
     this.controls.target.set(0, 0, 0);
     this.controls.update();
+    this.controls.addEventListener('change', this.invalidate);
 
-    this.scene.add(new THREE.HemisphereLight(0xfff1d0, 0x26344c, 2.1));
-    const sun = new THREE.DirectionalLight(0xffe4bd, 3.2);
-    sun.position.set(-4, 10, 6);
-    sun.castShadow = true;
-    sun.shadow.mapSize.set(1024, 1024);
-    sun.shadow.camera.left = -6;
-    sun.shadow.camera.right = 6;
-    sun.shadow.camera.top = 6;
-    sun.shadow.camera.bottom = -6;
-    this.scene.add(sun);
-    const rim = new THREE.DirectionalLight(0x6ca6d9, 1.4);
+    this.scene.add(new THREE.HemisphereLight(0xffd8bd, 0x34365f, 1.35));
+    this.sun.intensity = 2.25;
+    this.sun.position.set(-4, 10, 6);
+    this.sun.castShadow = true;
+    this.sun.shadow.camera.left = -6;
+    this.sun.shadow.camera.right = 6;
+    this.sun.shadow.camera.top = 6;
+    this.sun.shadow.camera.bottom = -6;
+    this.sun.shadow.bias = -0.0005;
+    this.scene.add(this.sun);
+    const rim = new THREE.DirectionalLight(0x9ba9ff, 1.75);
     rim.position.set(5, 5, -6);
     this.scene.add(rim);
 
-    this.buildBoard();
-    this.scene.add(this.board, this.pieces, this.highlights);
+    this.environment = new SkyEnvironment(this.scene);
+    this.scene.add(this.board.group, this.pieces, this.effects.group);
+    this.queue = new AnimationQueue(this.startAnimation, this.finishAnimation, (active) => {
+      this.renderer.domElement.dataset.animating = String(active);
+      this.onAnimationActivity(active);
+      this.invalidate();
+    });
     this.resizeObserver = new ResizeObserver(this.resize);
     this.resizeObserver.observe(container);
     this.renderer.domElement.addEventListener('pointerdown', this.onPointerDown);
+    this.renderer.domElement.addEventListener('pointermove', this.onPointerMove);
     this.renderer.domElement.addEventListener('pointerup', this.onPointerUp);
     this.renderer.domElement.addEventListener('pointercancel', this.onPointerCancel);
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
     this.setQuality(quality);
     this.resize();
-    this.animate();
+    this.invalidate();
   }
 
   update(state: BoardRenderState): void {
-    clearGeometry(this.pieces);
-    clearGeometry(this.highlights, true);
-    const selected = state.selectedSquare;
-    const lastFrom = state.game.lastMove?.from;
-    const lastTo = state.game.lastMove?.to;
-
-    for (const [square, tile] of this.tiles) {
-      const file = FILES.indexOf(square[0] as (typeof FILES)[number]);
-      const base = (file + Number(square[1])) % 2 === 0 ? DARK_SQUARE : LIGHT_SQUARE;
-      let color = base;
-      if (square === lastFrom || square === lastTo) color = 0xc6a15b;
-      if (square === selected) color = 0x55b99b;
-      if (square === state.game.checkedKing) color = 0xd85757;
-      tile.material.color.setHex(color);
+    if (this.disposed) return;
+    this.latestState = state;
+    this.board.update(state);
+    if (!this.renderedGame) {
+      this.renderedGame = state.game;
+      this.syncModels(state.game);
+      this.applyRestingExpressions();
+      this.invalidate();
+      return;
     }
 
-    for (const piece of state.game.board) {
-      const model = this.factory.create(piece.type, piece.color);
-      model.position.copy(squarePosition(piece.square));
-      if (piece.color === 'b') model.rotation.y = Math.PI;
-      model.traverse((object) => {
-        object.userData.square = piece.square;
-      });
-      this.pieces.add(model);
+    const plan = planMoveAnimation(this.renderedGame, state.game);
+    this.renderedGame = state.game;
+    if (plan && !this.preferences.studyMode && !this.preferences.reducedMotion) {
+      this.planStates.set(plan.id, state.game);
+      this.queue.enqueue(plan);
+    } else if (plan) {
+      this.clearAnimations();
+      this.syncModels(state.game);
+      this.applyRestingExpressions();
+    } else if (!this.queue.isAnimating) {
+      this.syncModels(state.game);
+      this.applyRestingExpressions();
     }
-
-    for (const move of state.legalMoves) {
-      const capture = state.game.board.some((piece) => piece.square === move.to);
-      const geometry = capture
-        ? new THREE.RingGeometry(0.3, 0.4, 24)
-        : new THREE.CircleGeometry(0.12, 20);
-      const marker = new THREE.Mesh(
-        geometry,
-        new THREE.MeshBasicMaterial({
-          color: capture ? 0xf0b35c : 0x63e6b6,
-          transparent: true,
-          opacity: 0.88,
-          side: THREE.DoubleSide,
-          depthWrite: false,
-        }),
-      );
-      marker.rotation.x = -Math.PI / 2;
-      marker.position.copy(squarePosition(move.to));
-      marker.position.y = 0.025;
-      marker.userData.square = move.to;
-      this.highlights.add(marker);
-    }
+    this.invalidate();
   }
 
   setQuality(quality: RenderQuality): void {
-    const mobile = window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 768;
-    const cap = mobile ? 1.5 : 2;
-    const ratio = quality === 'low' ? 1 : Math.min(window.devicePixelRatio || 1, cap);
-    this.renderer.setPixelRatio(ratio);
-    this.renderer.shadowMap.enabled = quality !== 'low';
+    this.quality = quality;
+    const profile = qualityProfile(quality, isMobileDevice(), window.devicePixelRatio || 1);
+    this.renderer.setPixelRatio(profile.pixelRatio);
+    this.renderer.shadowMap.enabled = profile.shadows;
+    this.sun.shadow.mapSize.set(profile.shadowMapSize, profile.shadowMapSize);
+    this.sun.shadow.map?.dispose();
+    this.sun.shadow.map = null;
+    this.factory.setQuality(quality);
+    this.environment.configure(profile, this.preferences.studyMode);
+    this.configureComposer(profile.bloom);
+    this.composer?.setPixelRatio(profile.pixelRatio);
     this.resize();
+    this.invalidate();
+  }
+
+  setPreferences(preferences: RenderPreferences): void {
+    const wasStatic = this.preferences.studyMode || this.preferences.reducedMotion;
+    this.preferences = { ...preferences };
+    this.factory.setStudyMode(preferences.studyMode);
+    this.environment.configure(
+      qualityProfile(this.quality, isMobileDevice(), window.devicePixelRatio || 1),
+      preferences.studyMode,
+    );
+    this.controls.enableDamping = !preferences.studyMode && !preferences.reducedMotion;
+    if (preferences.studyMode) this.setView('top');
+    else this.setView(this.view);
+    if (!wasStatic && (preferences.studyMode || preferences.reducedMotion)) {
+      this.clearAnimations();
+      if (this.latestState) {
+        this.syncModels(this.latestState.game);
+        this.applyRestingExpressions();
+      }
+    }
+    this.invalidate();
+  }
+
+  setMood(mood: Mood): void {
+    this.mood = mood;
+    if (this.activePlan?.move.color === 'b') {
+      this.models.get(this.activePlan.move.from)?.setExpression(mood);
+    }
+    if (!this.queue.isAnimating) this.applyRestingExpressions();
+    this.invalidate();
   }
 
   setView(view: 'orbit' | 'top'): void {
-    this.camera.position.set(0, view === 'top' ? 13 : 8.5, view === 'top' ? 0.01 : 10.5);
-    this.controls.enableRotate = view === 'orbit';
+    this.view = this.preferences.studyMode ? 'top' : view;
+    this.camera.position.set(0, this.view === 'top' ? 13 : 8.5, this.view === 'top' ? 0.01 : 10.5);
+    this.controls.enableRotate = this.view === 'orbit' && !this.preferences.studyMode;
     this.controls.target.set(0, 0, 0);
     this.controls.update();
+    this.invalidate();
   }
 
-  private buildBoard(): void {
-    const foundation = new THREE.Mesh(
-      new THREE.BoxGeometry(8.7, 0.35, 8.7),
-      new THREE.MeshToonMaterial({ color: 0x293548 }),
-    );
-    foundation.position.y = -0.27;
-    foundation.receiveShadow = true;
-    this.board.add(foundation);
+  skipAnimation(): void {
+    this.queue.skip();
+    this.invalidate();
+  }
 
-    for (const file of FILES) {
-      for (let rank = 1; rank <= 8; rank += 1) {
-        const square = `${file}${rank}` as Square;
-        const fileIndex = FILES.indexOf(file);
-        const material = new THREE.MeshToonMaterial({
-          color: (fileIndex + rank) % 2 === 0 ? DARK_SQUARE : LIGHT_SQUARE,
-        });
-        const tile = new THREE.Mesh(new THREE.BoxGeometry(1, 0.16, 1), material);
-        tile.position.copy(squarePosition(square));
-        tile.position.y = -0.08;
-        tile.receiveShadow = true;
-        tile.userData.square = square;
-        this.tiles.set(square, tile);
-        this.board.add(tile);
+  private syncModels(game: GameSnapshot): void {
+    const unused = new Map(this.models);
+    const next = new Map<Square, PieceModel>();
+    for (const piece of game.board) {
+      let model = unused.get(piece.square);
+      if (model && (model.type !== piece.type || model.color !== piece.color)) model = undefined;
+      const previousSquare = game.lastMove?.from;
+      if (!model && game.lastMove?.to === piece.square && previousSquare) {
+        const moved = unused.get(previousSquare);
+        if (moved?.type === piece.type && moved.color === piece.color) model = moved;
+      }
+      if (model) unused.delete(model.root.userData.square as Square);
+      else model = this.factory.create(piece.type, piece.color);
+      model.root.position.copy(squarePosition(piece.square));
+      model.root.rotation.y = piece.color === 'b' ? Math.PI : 0;
+      model.root.userData.square = piece.square;
+      model.resetPose();
+      next.set(piece.square, model);
+      this.pieces.add(model.root);
+    }
+    unused.forEach((model) => this.factory.release(model));
+    this.models.clear();
+    next.forEach((model, square) => this.models.set(square, model));
+  }
+
+  private readonly startAnimation = (plan: MoveAnimationPlan): void => {
+    this.activePlan = plan;
+    this.models.forEach((model) => model.resetPose());
+    this.models
+      .get(plan.move.from)
+      ?.setExpression(plan.move.color === 'b' ? this.mood : 'confident');
+    if (plan.capture) this.models.get(plan.capture.square)?.setExpression('surprised');
+    if (plan.checkedKing) {
+      this.models.get(plan.checkedKing)?.setExpression(plan.checkmate ? 'ko' : 'worried');
+    }
+    plan.threatened.forEach((square) => this.models.get(square)?.setExpression('worried'));
+    this.invalidate();
+  };
+
+  private readonly finishAnimation = (plan: MoveAnimationPlan): void => {
+    if (this.activePlan?.id !== plan.id) return;
+    const finishedState = this.planStates.get(plan.id) ?? this.latestState?.game;
+    this.activePlan = null;
+    this.planStates.delete(plan.id);
+    this.effects.hide();
+    if (finishedState) this.syncModels(finishedState);
+    if (this.planStates.size === 0) this.applyRestingExpressions();
+  };
+
+  private clearAnimations(): void {
+    this.queue.clear();
+    this.activePlan = null;
+    this.planStates.clear();
+    this.effects.hide();
+  }
+
+  private applyRestingExpressions(): void {
+    this.models.forEach((model, square) => {
+      model.setExpression(model.color === 'b' ? this.mood : 'neutral');
+      if (this.latestState?.game.checkedKing === square) {
+        model.setExpression(this.latestState.game.status === 'checkmate' ? 'ko' : 'worried');
+        if (this.latestState.game.status === 'checkmate') {
+          model.root.rotation.z = model.color === 'w' ? -1.2 : 1.2;
+          model.root.position.y = 0.12;
+        }
+      }
+    });
+  }
+
+  private applyAnimation(plan: MoveAnimationPlan, progress: number): void {
+    const mover = this.models.get(plan.move.from);
+    const eased = 1 - (1 - progress) ** 3;
+    const moveProgress = plan.capture
+      ? progress < 0.48
+        ? (progress / 0.48) * 0.75
+        : progress < 0.58
+          ? 0.75
+          : 0.75 + ((progress - 0.58) / 0.42) * 0.25
+      : eased;
+    if (mover) {
+      mover.root.position.lerpVectors(
+        squarePosition(plan.move.from),
+        squarePosition(plan.move.to),
+        moveProgress,
+      );
+      const arc = Math.sin(moveProgress * Math.PI);
+      const height = plan.mover.type === 'n' ? 1.3 : plan.mover.type === 'b' ? 0.04 : 0.42;
+      mover.root.position.y = arc * height;
+      const squash = Math.sin(progress * Math.PI * 2) * 0.09;
+      mover.root.scale.set(1 - squash * 0.55, 1 + squash, 1 - squash * 0.55);
+      if (plan.mover.type === 'r') {
+        mover.root.position.y = Math.abs(Math.sin(progress * Math.PI * 6)) * 0.08;
+        mover.root.rotation.z = Math.sin(progress * Math.PI * 6) * 0.055;
+      } else if (plan.mover.type === 'n') {
+        mover.root.rotation.z = Math.sin(progress * Math.PI) * -0.22;
+        mover.root.scale.y = 1 + arc * 0.14;
+      } else if (plan.mover.type === 'b') {
+        mover.root.rotation.z = Math.sin(progress * Math.PI * 2) * 0.035;
+      }
+      if (plan.promotion && progress > 0.62) {
+        const pulse = Math.sin(((progress - 0.62) / 0.38) * Math.PI);
+        mover.root.scale.multiplyScalar(1 + pulse * 0.35);
+        mover.root.rotation.y = (plan.move.color === 'b' ? Math.PI : 0) + progress * Math.PI * 2;
       }
     }
 
-    FILES.forEach((file, index) => {
-      const label = this.createLabel(file);
-      label.position.set(index - 3.5, 0.08, 4.28);
-      this.board.add(label);
-    });
-    for (let rank = 1; rank <= 8; rank += 1) {
-      const label = this.createLabel(String(rank));
-      label.position.set(-4.28, 0.08, 4.5 - rank);
-      this.board.add(label);
+    if (plan.capture) {
+      const captured = this.models.get(plan.capture.square);
+      if (captured && progress > 0.5) {
+        const flight = (progress - 0.5) / 0.5;
+        captured.root.position.copy(squarePosition(plan.capture.square));
+        captured.root.position.x += flight * 1.25;
+        captured.root.position.y = flight * 1.8;
+        captured.root.position.z += flight * 0.7;
+        captured.root.rotation.z = flight * Math.PI * 2.5;
+        captured.root.scale.setScalar(Math.max(0.08, 1 - flight * 0.75));
+      }
     }
-  }
-
-  private createLabel(text: string): THREE.Sprite {
-    const canvas = document.createElement('canvas');
-    canvas.width = 64;
-    canvas.height = 64;
-    const context = canvas.getContext('2d')!;
-    context.fillStyle = '#f5dfae';
-    context.font = 'bold 42px system-ui';
-    context.textAlign = 'center';
-    context.textBaseline = 'middle';
-    context.fillText(text, 32, 32);
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthTest: false }));
-    sprite.scale.set(0.36, 0.36, 0.36);
-    return sprite;
+    if (plan.rook) {
+      const rook = this.models.get(plan.rook.from);
+      if (rook) {
+        const rookProgress = THREE.MathUtils.clamp((progress - 0.15) / 0.7, 0, 1);
+        rook.root.position.lerpVectors(
+          squarePosition(plan.rook.from),
+          squarePosition(plan.rook.to),
+          rookProgress,
+        );
+        rook.root.position.y = Math.abs(Math.sin(rookProgress * Math.PI * 4)) * 0.07;
+      }
+    }
+    plan.threatened.forEach((square) => {
+      const threatened = this.models.get(square);
+      if (threatened && progress > 0.55) {
+        threatened.root.rotation.z = Math.sin(progress * 55) * 0.055 * (1 - progress);
+      }
+    });
+    if (plan.checkedKing) {
+      const king = this.models.get(plan.checkedKing);
+      if (king && progress > 0.68) {
+        const reaction = (progress - 0.68) / 0.32;
+        if (plan.checkmate) {
+          king.root.rotation.z = (king.color === 'w' ? -1 : 1) * reaction * 1.2;
+          king.root.position.y = reaction * 0.12;
+        } else {
+          king.root.rotation.z = Math.sin(reaction * Math.PI * 8) * 0.07 * (1 - reaction);
+        }
+      }
+    }
+    if (plan.capture) {
+      this.effects.update(squarePosition(plan.move.to), (progress - 0.46) / 0.46, this.camera);
+    } else if (plan.promotion) {
+      this.effects.update(squarePosition(plan.move.to), (progress - 0.6) / 0.4, this.camera);
+    } else {
+      this.effects.hide();
+    }
   }
 
   private readonly onPointerDown = (event: PointerEvent): void => {
@@ -222,17 +373,32 @@ export class SceneController implements BoardRenderer {
     this.pointerStart = { x: event.clientX, y: event.clientY };
   };
 
+  private readonly onPointerMove = (event: PointerEvent): void => {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.look.set(
+      THREE.MathUtils.clamp(((event.clientX - rect.left) / rect.width) * 2 - 1, -1, 1),
+      THREE.MathUtils.clamp(-((event.clientY - rect.top) / rect.height) * 2 + 1, -1, 1),
+    );
+  };
+
   private readonly onPointerUp = (event: PointerEvent): void => {
     const start = this.pointerStart;
     this.pointerStart = null;
     if (!start || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) return;
+    if (this.queue.isAnimating) {
+      this.skipAnimation();
+      return;
+    }
     const rect = this.renderer.domElement.getBoundingClientRect();
     this.pointer.set(
       ((event.clientX - rect.left) / rect.width) * 2 - 1,
       -((event.clientY - rect.top) / rect.height) * 2 + 1,
     );
     this.raycaster.setFromCamera(this.pointer, this.camera);
-    const hits = this.raycaster.intersectObjects([this.pieces, this.highlights, this.board], true);
+    const hits = this.raycaster.intersectObjects(
+      [this.pieces, this.board.highlights, this.board.group],
+      true,
+    );
     for (const hit of hits) {
       let object: THREE.Object3D | null = hit.object;
       while (object) {
@@ -258,40 +424,83 @@ export class SceneController implements BoardRenderer {
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height, false);
+    this.composer?.setSize(width, height);
+    this.invalidate();
   };
 
-  private readonly animate = (): void => {
-    if (this.disposed) return;
-    if (!document.hidden) {
-      this.controls.update();
-      this.renderer.render(this.scene, this.camera);
-    }
+  private readonly invalidate = (): void => {
+    if (this.disposed || document.hidden || this.frame !== 0) return;
     this.frame = requestAnimationFrame(this.animate);
   };
+
+  private readonly animate = (timestamp: number): void => {
+    this.frame = 0;
+    if (this.disposed || document.hidden) return;
+    this.queue.tick(timestamp);
+    const active = this.queue.active;
+    if (active) this.applyAnimation(active.plan, this.queue.progress);
+    const animateIdle = !this.preferences.studyMode && !this.preferences.reducedMotion;
+    if (animateIdle) {
+      const seconds = timestamp / 1_000;
+      this.models.forEach((model) => model.updateIdle(seconds, this.look, false));
+      this.environment.update(seconds);
+    }
+    this.controls.update();
+    if (this.composer) this.composer.render();
+    else this.renderer.render(this.scene, this.camera);
+    if (animateIdle || this.queue.isAnimating) this.invalidate();
+  };
+
+  private readonly onVisibilityChange = (): void => {
+    this.queue.setPaused(document.hidden);
+    if (document.hidden) {
+      cancelAnimationFrame(this.frame);
+      this.frame = 0;
+    } else {
+      this.invalidate();
+    }
+  };
+
+  private configureComposer(enabled: boolean): void {
+    if (!enabled) {
+      this.bloomPass?.dispose();
+      this.outputPass?.dispose();
+      this.composer?.dispose();
+      this.bloomPass = null;
+      this.outputPass = null;
+      this.composer = null;
+      return;
+    }
+    if (this.composer) return;
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.16, 0.22, 0.96);
+    this.composer.addPass(this.bloomPass);
+    this.outputPass = new OutputPass();
+    this.composer.addPass(this.outputPass);
+  }
 
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
     cancelAnimationFrame(this.frame);
+    this.frame = 0;
+    this.queue.clear();
     this.resizeObserver.disconnect();
+    this.controls.removeEventListener('change', this.invalidate);
     this.controls.dispose();
+    document.removeEventListener('visibilitychange', this.onVisibilityChange);
     this.renderer.domElement.removeEventListener('pointerdown', this.onPointerDown);
+    this.renderer.domElement.removeEventListener('pointermove', this.onPointerMove);
     this.renderer.domElement.removeEventListener('pointerup', this.onPointerUp);
     this.renderer.domElement.removeEventListener('pointercancel', this.onPointerCancel);
-    this.scene.traverse((object) => {
-      if (object instanceof THREE.Mesh) {
-        (object.geometry as THREE.BufferGeometry).dispose();
-        const materials: THREE.Material[] = Array.isArray(object.material)
-          ? (object.material as THREE.Material[])
-          : [object.material as THREE.Material];
-        materials.forEach((material) => material.dispose());
-      }
-      if (object instanceof THREE.Sprite) {
-        object.material.map?.dispose();
-        object.material.dispose();
-      }
-    });
+    this.configureComposer(false);
+    disposeObject(this.effects.group);
+    this.board.dispose();
+    this.environment.dispose();
+    this.models.clear();
     this.factory.dispose();
+    this.renderer.renderLists.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }

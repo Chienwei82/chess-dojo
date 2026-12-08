@@ -2,7 +2,7 @@
 
 Web estática de ajedrez 3D con rival híbrido: Stockfish analiza y propone candidatas legales, y un LLM con tu propia API key elige entre ellas, comenta tus jugadas y explica las suyas. Incluye 20 niveles y Máximo, reglas completas mediante chess.js, entrada táctil, cámara 3D/cenital, deshacer, historial SAN español/inglés, promoción y exportación PGN/FEN. No usa backend, cuentas, analytics ni variables de entorno.
 
-> Las piezas son placeholders procedurales con `MeshToonMaterial`. Música, arte anime final, persistencia de partidas, pistas, chat libre y revisión pertenecen a fases posteriores.
+> FASE 3 implementa el look anime: piezas chibi procedurales con cel shading, contorno por casco invertido, caras y accesorios por equipo, escenario flotante al atardecer, pétalos y animaciones por eventos. El arte sigue siendo procedural y sustituible por `.glb`; música, pistas, revisión y persistencia de partidas pertenecen a fases posteriores.
 
 ## Desarrollo
 
@@ -53,12 +53,23 @@ La frecuencia del coach puede ser **siempre**, **solo imprecisión o peor** o **
 
 Un endpoint compatible alojado en otro origen debe aceptar `POST`, el header `Authorization` y `Content-Type`, y permitir explícitamente el origen desde el que sirves Chess Dojo (por ejemplo, el origen exacto de Vite, no `*` si el servidor combina credenciales). También debe responder correctamente al `OPTIONS` de preflight. Un fallo de red puede ser CORS aunque el servidor funcione con `curl`; revisa su consola y la pestaña Network. No uses una URL con la clave como query param. Anthropic requiere el header explícito de acceso directo indicado arriba.
 
+## Estilo visual y animación
+
+- **Cel shading:** cuatro niveles de luz con `NearestFilter`, luz de contorno en bloque, especular recortado por geometría y contorno propio por casco invertido. `OutlineEffect` no se usa porque el casco permite compartir geometría y controlar el coste por calidad. Bloom suave solo en calidad alta.
+- **Escenario:** plataforma de piedra flotante, cielo degradado al atardecer, sol, rocas y pétalos instanciados. Blancas marfil con capa coral; negras azul noche con gema violeta.
+- **Piezas:** factoría procedural con cuerpo torneado, torre almenada, caballo extruido desde una silueta 2D, mitra, corona y cruz. Los ojos, el brillo, el parpadeo y las expresiones son piezas hijas animables. La interfaz pública es `PieceModelFactory.create(type, color)`; un adaptador `.glb` futuro puede devolver el mismo contrato `PieceModel` sin tocar la escena.
+- **Animaciones:** idle con respiración, parpadeo y mirada al puntero; arcos con squash & stretch (salto del caballo, pisada de torre, deslizamiento del alfil); captura con impact frame, estrellitas y salida volando; amenaza, jaque, mate lento, promoción, enroque y captura al paso. Las jugadas normales duran 540–820 ms; el mate dura 1,25 s. El mood del LLM y los eventos del dominio alimentan las expresiones. La cola encadena snapshots, bloquea el canvas solo mientras anima y se salta con el botón o tocando el tablero.
+- **Estudio y accesibilidad:** el modo estudio fuerza vista cenital, oculta caras/pétalos y detiene el render continuo. «Reducir animaciones» y `prefers-reduced-motion` resuelven cada estado sin esperas. Toda animación larga es saltable y no se depende de hover.
+- **Rendimiento:** DPR limitado a 1,5 en móvil y 2 en escritorio; baja usa DPR 1 y desactiva contornos, sombras, bloom y pétalos. La media reduce pétalos y sombras; la alta añade rim y bloom. El render se pausa con la pestaña oculta y no hay render continuo en estudio/reducción. Cuerpo, acento, contorno y rim se fusionan por material para reducir draw calls; solo ojos y boca quedan como mallas animables. Cada modelo libera sus geometrías fusionadas al desaparecer y la escena dispone materiales, geometrías y texturas una vez.
+
+La selección inicial es automática: móvil con cuatro núcleos o menos empieza en baja, el resto de móviles en media y escritorio en alta. Se puede cambiar en **Calidad gráfica**. La meta es 60 fps en escritorio y 30 fps en un móvil de gama media con calidad automática; no se presenta como medida verificada porque el entorno disponible usa Chromium con SwiftShader (software), no un GPU físico.
+
 ## Arquitectura
 
 - `src/domain`: tipos, puertos (incluido `LlmProvider`), niveles, candidatas, clasificación logística y bus de eventos, sin dependencias de plataforma.
 - `src/application`: máquina explícita del turno, `GameSession` y `TurnOrchestrator` (análisis antes/después, prompt, zod, reintentos, timeout, cancelación, fallback y uso).
 - `src/infrastructure`: chess.js, Stockfish UCI/Worker, adaptadores HTTP OpenAI/Anthropic, almacenamiento separado de ajustes/clave y RNG.
-- `src/rendering`: `SceneController` y `PieceModelFactory` con Three.js.
+- `src/rendering`: `SceneController` (bucle, cámara, calidad, cola y ciclo de vida), `BoardScene`, `SkyEnvironment`, `PieceModelFactory`/`PieceModel`, materiales toon, efectos de impacto y utilidades de `dispose`.
 - `src/presentation`: React, ajustes BYOK, panel del coach y estilos responsive.
 - `src/i18n`: diccionarios tipados es/en; SAN se localiza para UI y prompt, mientras el contrato siempre devuelve UCI.
 - `src/compositionRoot.ts`: cableado manual de dependencias.

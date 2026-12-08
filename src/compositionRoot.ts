@@ -13,7 +13,12 @@ export function createCompositionRoot() {
   const storage = new LocalStorageSettings(window.localStorage);
   const aiStorage = new LocalAiSettings(window.localStorage);
   const keyStorage = new BrowserKeyStorage(window.sessionStorage, window.localStorage);
-  const settings = storage.loadSettings({ level: 10, quality: detectDefaultQuality() });
+  const settings = storage.loadSettings({
+    level: 10,
+    quality: detectDefaultQuality(),
+    studyMode: false,
+    reducedMotion: false,
+  });
   const aiSettings = aiStorage.load();
   const storedKey = keyStorage.load();
   const engine = new StockfishEngine();

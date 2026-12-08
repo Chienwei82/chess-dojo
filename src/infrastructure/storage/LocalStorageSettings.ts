@@ -23,6 +23,9 @@ export class LocalStorageSettings implements StoragePort {
           typeof value.quality === 'string' && QUALITIES.includes(value.quality)
             ? value.quality
             : defaults.quality,
+        studyMode: typeof value.studyMode === 'boolean' ? value.studyMode : defaults.studyMode,
+        reducedMotion:
+          typeof value.reducedMotion === 'boolean' ? value.reducedMotion : defaults.reducedMotion,
       };
     } catch {
       return defaults;

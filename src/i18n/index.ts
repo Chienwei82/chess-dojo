@@ -45,6 +45,11 @@ const es = {
   qualityHigh: 'Alta · nítida',
   qualityHelp:
     'La calidad inicial se detecta según el dispositivo. DPR limitado a 1,5 en móvil y 2 en escritorio.',
+  studyMode: 'Modo estudio',
+  studyHelp: 'Vista cenital, sin caras ni animación; solo renderiza cuando algo cambia.',
+  reduceMotion: 'Reducir animaciones',
+  systemReducedMotion: 'La preferencia de movimiento reducido del sistema está activa.',
+  skipAnimation: 'Saltar animación',
   coach: 'Coach y rival',
   noComments: 'Los comentarios aparecerán después de tu primera jugada.',
   localExplanation:
@@ -165,6 +170,11 @@ const en: Record<MessageKey, string> = {
   qualityHigh: 'High · sharp',
   qualityHelp:
     'Initial quality is based on your device. DPR is capped at 1.5 on mobile and 2 on desktop.',
+  studyMode: 'Study mode',
+  studyHelp: 'Top view, no faces or animation; renders only when something changes.',
+  reduceMotion: 'Reduce motion',
+  systemReducedMotion: 'Your system reduced-motion preference is active.',
+  skipAnimation: 'Skip animation',
   coach: 'Coach and opponent',
   noComments: 'Comments will appear after your first move.',
   localExplanation: 'Candidate selected by the engine. Add an API key to enable the LLM opponent.',
