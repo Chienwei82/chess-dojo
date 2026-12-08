@@ -1,8 +1,8 @@
 # Chess Dojo
 
-Web estática de ajedrez 3D con rival híbrido: Stockfish analiza y propone candidatas legales, y un LLM con tu propia API key elige entre ellas, comenta tus jugadas y explica las suyas. Incluye 20 niveles y Máximo, reglas completas mediante chess.js, entrada táctil, cámara 3D/cenital, deshacer, historial SAN español/inglés, promoción y exportación PGN/FEN. No usa backend, cuentas, analytics ni variables de entorno.
+Web estática de ajedrez 3D para aprender y entrenar. Stockfish aporta la verdad táctica y propone candidatas legales; un LLM con tu propia API key (BYOK) elige entre ellas, comenta tus jugadas y explica las suyas. La v1 incluye 20 niveles y Máximo, pistas progresivas, barra de evaluación, flecha de mejor jugada, revisión post-partida con precisión y momentos críticos, chat para preguntar por qué no otra jugada, importación de FEN, modo escalera con estadísticas por nivel, persistencia local en IndexedDB, música y sonido procedurales y exportación PGN/FEN. No usa backend, cuentas, analytics, cookies de terceros ni variables de entorno.
 
-> FASE 3 implementa el look anime: piezas chibi procedurales con cel shading, contorno por casco invertido, caras y accesorios por equipo, escenario flotante al atardecer, pétalos y animaciones por eventos. FASE 4 añade música lo-fi procedural y efectos sintetizados con Web Audio, sin archivos de audio. El arte sigue siendo procedural y sustituible por `.glb`; pistas, revisión y persistencia de partidas pertenecen a fases posteriores.
+> **Estado: v1 cerrada.** FASE 1 (núcleo y tablero), FASE 2 (rival híbrido y BYOK), FASE 3 (look anime y animaciones), FASE 4 (música y sonido) y FASE 5 (entrenamiento y persistencia) están implementadas y probadas con Vitest. Quedan fuera de la v1 (P2): aperturas, repaso de errores propios, puzzles, personalidades del rival y proxy serverless para las claves.
 
 ## Desarrollo
 
@@ -29,11 +29,13 @@ npm run format:check  # comprobar Prettier
 
 ## Cómo jugar
 
-Juegas con blancas. Toca una pieza y luego una casilla marcada; en escritorio también funciona con ratón. Arrastra para orbitar o cambia a vista cenital. El slider ajusta la fuerza desde la siguiente jugada del rival, independientemente de la profundidad de las explicaciones. **Deshacer turno** cancela motor y LLM, invalida respuestas obsoletas y devuelve el turno a las blancas. Nivel, calidad, música, volumen, efectos y ajustes no secretos de IA se guardan en `localStorage`; la partida no se persiste.
+Juegas con blancas. Toca una pieza y luego una casilla marcada; en escritorio también funciona con ratón. Arrastra para orbitar o cambia a vista cenital. El slider ajusta la fuerza desde la siguiente jugada del rival, independientemente de la profundidad de las explicaciones. **Deshacer turno** cancela motor y LLM, invalida respuestas obsoletas y devuelve el turno a las blancas.
+
+Los **ajustes simples** (nivel, modo, calidad, estudio, animaciones, música y efectos) viven en `localStorage`. Las **partidas terminadas, las revisiones y el progreso de la escalera** se guardan en IndexedDB detrás de un puerto de archivo propio (`ArchivePort`), en tu navegador y sin cuentas. La sección **Datos y privacidad** exporta e importa un JSON versionado y borra todo.
 
 ## Configurar la IA (BYOK)
 
-Abre **Ajustes de IA**, elige proveedor y escribe libremente el modelo. Los presets son una lista editable y vacía por defecto: la aplicación no impone identificadores de modelos. El campo opcional de modelo de revisión solo se guarda para la fase 5.
+Abre **Ajustes de IA**, elige proveedor y escribe libremente el modelo. Los presets son una lista editable y vacía por defecto: la aplicación no impone identificadores de modelos. El campo opcional de **modelo de revisión** se usa para el resumen post-partida; si lo dejas vacío se reutiliza el modelo del rival. El chat del coach usa siempre el modelo principal.
 
 - **Compatible con OpenAI:** `POST {baseUrl}/chat/completions`, `Authorization: Bearer …`, `max_completion_tokens` y `response_format: {"type":"json_object"}`. La base URL predeterminada es `https://api.openai.com/v1`. Si un servidor rechaza explícitamente `response_format`, el siguiente intento lo omite. Referencia: [Chat Completions](https://platform.openai.com/docs/api-reference/chat/create).
 - **Anthropic:** `POST https://api.anthropic.com/v1/messages`, `x-api-key`, `anthropic-version: 2026-10-21` y `anthropic-dangerous-direct-browser-access: true`. Referencias: [Messages API](https://platform.claude.com/docs/en/api/messages) y [SDK de TypeScript/navegador](https://platform.claude.com/docs/en/cli-sdks-libraries/sdks/typescript).
@@ -52,6 +54,35 @@ La frecuencia del coach puede ser **siempre**, **solo imprecisión o peor** o **
 ### Servidores locales y CORS
 
 Un endpoint compatible alojado en otro origen debe aceptar `POST`, el header `Authorization` y `Content-Type`, y permitir explícitamente el origen desde el que sirves Chess Dojo (por ejemplo, el origen exacto de Vite, no `*` si el servidor combina credenciales). También debe responder correctamente al `OPTIONS` de preflight. Un fallo de red puede ser CORS aunque el servidor funcione con `curl`; revisa su consola y la pestaña Network. No uses una URL con la clave como query param. Anthropic requiere el header explícito de acceso directo indicado arriba.
+
+## Entrenamiento
+
+- **Pistas progresivas.** El botón **Pista** avanza en tres pasos: _idea_ (tema táctico derivado del SAN y de la evaluación), _pieza_ (casilla de origen) y _jugada_ (SAN completo). La tabla de niveles decide cuántos pasos recibe cada nivel: 1–6 solo idea, 7–12 idea y pieza, 13–18 idea, pieza y jugada, 19–Máximo ninguna. Los análisis de ayuda usan siempre el motor al máximo, independientemente de la fuerza del rival, y se ejecutan en un segundo worker para no interrumpir el turno.
+- **Barra de evaluación y flecha.** La barra convierte la evaluación en una probabilidad logística de victoria (la misma fórmula que la clasificación) y se muestra con la etiqueta `+1.2`/`-M3`. La flecha 3D marca la mejor jugada de la posición actual. Ambas respetan los interruptores `help.evaluationBar` y `help.bestMoveArrow` del nivel.
+- **Revisión post-partida.** Al terminar una partida puedes analizarla: se evalúa cada posición una sola vez (n posiciones para n medias jugadas), se calcula la **precisión** con una curva exponencial sobre la pérdida de probabilidad de ganar, se listan los **momentos críticos** (pérdida ≥ 10 puntos, ordenados y limitados a tres) y se pide un **resumen** al LLM. Si configuras un _modelo de revisión_ se usa ese; si lo dejas vacío se usa el del rival. La navegación por jugadas reconstruye cada posición con `RulesPort.replay` y muestra el tablero sin animar.
+- **Chat con el coach.** Elige una jugada legal y pregunta «¿por qué no…?». La aplicación analiza la posición antes y después de esa jugada, clasifica la pérdida y envía al LLM **solo esos hechos**: la respuesta nunca introduce tácticas nuevas. Con proveedores que soportan SSE el texto llega por streaming; si el endpoint rechaza el streaming se reintenta sin él. Sin API key el panel muestra los hechos del motor y no inventa explicaciones.
+- **Importar FEN.** Carga finales o posiciones con las blancas en juego; el historial se reinicia y al terminar la posición se archiva como una partida más. Se rechazan FEN inválidos, con negras en juego o ya terminados, con un aviso claro.
+- **Escalera.** En modo **Escalera** el nivel queda fijado por el progreso: ganar sube un nivel, perder sugiere bajar uno y las tablas mantienen. Se guardan partidas, victorias, derrotas y tablas por nivel, además del porcentaje de victorias. El modo **Manual** mantiene el slider libre y no toca el progreso.
+
+## Datos y privacidad
+
+- **IndexedDB** (`chess-dojo`, versión 2) guarda partidas, revisiones y progreso tras el puerto `ArchivePort`. Las migraciones son aditivas: v1 crea los almacenes y v2 añade el índice `level` sin borrar datos. Si el navegador bloquea IndexedDB (modo privado), la aplicación usa un archivo en memoria y lo avisa en el panel.
+- **Exportar JSON** genera un paquete versionado (`format: chess-dojo-backup`, `version: 1`) con ajustes, ajustes de IA sin clave, partidas, revisiones y progreso. **Importar JSON** valida con zod, rechaza versiones futuras y sustituye los datos; tras importar se recarga la página para aplicar los ajustes. **Borrar todos mis datos** elimina partidas, revisiones, progreso, ajustes, ajustes de IA y la clave guardada, y recarga la aplicación.
+- La exportación no contiene claves: el contrato de ajustes no tiene ese campo y una prueba comprueba que el JSON no menciona `apiKey` ni `authorization`.
+
+## Accesibilidad y móvil
+
+- Objetivos táctiles de 44 px como mínimo, foco visible, `aria-pressed` en interruptores, `role="status"` en avisos y `aria-live` en el chat; la barra de evaluación expone su etiqueta como `img` con texto alternativo y contraste alto. Nada depende de _hover_.
+- El tablero 3D se maneja con puntero o toque (selección de origen y destino); el resto de la interfaz —paneles, pistas, revisión, chat, escalera y datos— es navegable por teclado con botones, campos y una tabla etiquetada. No hay trampas de foco ni diálogos sin cierre.
+- Vista responsive: en vertical el tablero va arriba y el panel inferior hace scroll; en horizontal el panel es lateral. `viewport-fit=cover`, safe areas y `touch-action` controlado en el canvas.
+- El render se pausa con la pestaña oculta, el DPR está limitado (1,5 móvil / 2 escritorio) y el modo estudio o «reducir animaciones» elimina el bucle continuo. La música arranca apagada y solo se crea el `AudioContext` con un gesto.
+- Las nuevas pistas, la flecha y la barra no añaden bucles de render: la flecha se reconstruye solo cuando cambia la mejor jugada y la revisión usa el modo de sincronización instantánea.
+
+## Verificación de la v1
+
+- `npm run lint`, `npm run typecheck`, `npm test` (120 pruebas en 31 archivos) y `npm run build` pasan; Prettier está limpio.
+- Pruebas nuevas de la FASE 5: barra y etiquetas, pistas por nivel y temas, precisión y momentos críticos, escalera (subida, bajada, tablas, topes), migraciones de IndexedDB (v0→v2 y v1→v2), exportación/importación/borrado de datos con rechazo de JSON roto, forma inválida y versión futura, revisión (una sola evaluación por posición, resumen con modelo de revisión, cancelación) y chat (streaming, sin streaming, sin proveedor, jugada ilegal y error del proveedor).
+- El build estático se sirvió con `vite preview` y respondió 200 con `dist/engine/` completo. **No se pudo hacer una prueba E2E en navegador en este entorno** (no hay Chromium ni Playwright instalados): la partida completa con LLM real, la revisión visual y el despliegue en Vercel quedan como comprobación manual del usuario.
 
 ## Estilo visual y animación
 
@@ -78,15 +109,17 @@ Todo el audio es procedural con Web Audio: no hay archivos `.mp3`, `.ogg` ni pet
 
 ## Arquitectura
 
-- `src/domain`: tipos, puertos (incluidos `LlmProvider` y `AudioEngine`), niveles, candidatas, clasificación logística, tensión musical, planificador lo-fi, mapa de SFX y bus de eventos, sin dependencias de plataforma.
-- `src/application`: máquina explícita del turno, `GameSession`, `TurnOrchestrator` (análisis antes/después, prompt, zod, reintentos, timeout, cancelación, fallback y uso) y `AudioDirector` (tensión suavizada, ajustes y efectos).
-- `src/infrastructure`: chess.js, Stockfish UCI/Worker, adaptadores HTTP OpenAI/Anthropic, almacenamiento separado de ajustes/clave, RNG con semilla y `WebAudioEngine`.
+- `src/domain`: tipos, puertos (`LlmProvider`, `AudioEngine`, `StoragePort`, `ArchivePort`, `EnginePort`, `RulesPort`, `BoardRenderer`, `Random`), niveles y ayuda por nivel, candidatas, clasificación logística, evaluación, pistas, revisión, escalera, formato de datos, tensión musical, planificador lo-fi, mapa de SFX y bus de eventos, sin dependencias de plataforma.
+- `src/application`: máquina explícita del turno, `GameSession` (turno, pistas, insight de la posición, escalera y archivado), `TurnOrchestrator` (análisis antes/después, prompt, zod, reintentos, timeout, cancelación, fallback y uso), `GameReviewer`, `CoachChat`, `AudioDirector` y la transferencia de datos (`dataTransfer`).
+- `src/infrastructure`: chess.js, Stockfish UCI/Worker, adaptadores HTTP OpenAI/Anthropic con streaming SSE, IndexedDB (`idb`) con migraciones, archivo en memoria, almacenamiento separado de ajustes/clave, RNG con semilla y `WebAudioEngine`.
 - `src/rendering`: `SceneController` (bucle, cámara, calidad, cola y ciclo de vida), `BoardScene`, `SkyEnvironment`, `PieceModelFactory`/`PieceModel`, materiales toon, efectos de impacto y utilidades de `dispose`.
-- `src/presentation`: React, ajustes BYOK, panel del coach y estilos responsive.
+- `src/presentation`: React, ajustes BYOK, panel del coach, pistas y evaluación, revisión, chat, escalera, datos y estilos responsive.
 - `src/i18n`: diccionarios tipados es/en; SAN se localiza para UI y prompt, mientras el contrato siempre devuelve UCI.
 - `src/compositionRoot.ts`: cableado manual de dependencias.
 - `config/levels.json`: 20 niveles + Máximo y políticas de candidatas/error.
 - `config/classification.json`: escala logística y umbrales de mejor/buena/imprecisión/error/blunder por pérdida de probabilidad de ganar.
+- `src/config/review.ts`: umbral de momento crítico (10 puntos) y número máximo de momentos mostrados.
+- `config/levels.json` incluye `help` (pistas, barra, flecha): es la tabla que decide qué ayuda recibe cada nivel.
 
 Las decisiones mínimas y compatibilidades de versiones están en `docs/DECISIONS.md`; las reglas de trabajo para agentes, en `AGENTS.md`.
 
@@ -109,8 +142,14 @@ Las decisiones mínimas y compatibilidades de versiones están en `docs/DECISION
 4. **No añadas variables de entorno ni secretos.** Vercel ejecuta `postinstall`, por lo que Stockfish se regenera durante la instalación.
 5. Despliega. Cada push a `main` actualiza producción; ramas y pull requests obtienen previews automáticos mediante la integración de GitHub.
 
-No hay router, rewrites ni funciones serverless. La base de Vite es `/`.
+No hay router, rewrites ni funciones serverless. La base de Vite es `/`. `vercel.json` solo añade caché larga para `assets/` y `engine/`; no hay redirecciones ni variables.
 
-## Licencia de Stockfish
+## Licencias
 
-Stockfish y el paquete npm `stockfish` se distribuyen bajo **GPLv3**; el paquete incluye `Copying.txt`. El motor se sirve localmente como parte de la aplicación. Antes de publicar el sitio o el repositorio, revisa las obligaciones de distribución y la licencia del proyecto (esto no es asesoría legal). El código no incorpora trackers ni scripts de terceros.
+- **Stockfish / `stockfish` (npm) — GPLv3.** El motor se sirve desde `public/engine/` (build lite de un solo hilo) y el paquete incluye `Copying.txt`. Distribuir la aplicación con el motor implica cumplir la GPLv3: conservar el aviso de licencia, entregar el código fuente correspondiente (o la oferta escrita) y no imponer restricciones adicionales sobre esa parte. Es una obligación real si publicas el sitio o el repositorio.
+- **Resto de dependencias:** `chess.js` BSD-2-Clause, `idb` ISC, `react`/`react-dom` MIT, `three` MIT, `zod` MIT, `vite`/`vitest`/`eslint`/`prettier` MIT y `typescript` Apache-2.0. Se verificaron leyendo el campo `license` del paquete instalado.
+- **Licencia del proyecto:** el código propio no declara licencia todavía (por defecto, todos los derechos reservados). Antes de publicar el repositorio hay que decidirla; la decisión está registrada en `docs/DECISIONS.md`. Esto no es asesoría legal.
+
+## Fuera de la v1 (P2)
+
+Aperturas por nombre, repaso de errores propios, puzzles generados desde blunders, personalidades del rival editables, PWA instalable y proxy serverless para las claves. El aviso previo de error (`help.blunderWarning`) queda reservado en la tabla de niveles: en la v1 el error se comunica después de la jugada mediante la clasificación.
