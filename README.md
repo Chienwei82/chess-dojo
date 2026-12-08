@@ -82,7 +82,9 @@ Un endpoint compatible alojado en otro origen debe aceptar `POST`, el header `Au
 
 - `npm run lint`, `npm run typecheck`, `npm test` (120 pruebas en 31 archivos) y `npm run build` pasan; Prettier está limpio.
 - Pruebas nuevas de la FASE 5: barra y etiquetas, pistas por nivel y temas, precisión y momentos críticos, escalera (subida, bajada, tablas, topes), migraciones de IndexedDB (v0→v2 y v1→v2), exportación/importación/borrado de datos con rechazo de JSON roto, forma inválida y versión futura, revisión (una sola evaluación por posición, resumen con modelo de revisión, cancelación) y chat (streaming, sin streaming, sin proveedor, jugada ilegal y error del proveedor).
-- El build estático se sirvió con `vite preview` y respondió 200 con `dist/engine/` completo. **No se pudo hacer una prueba E2E en navegador en este entorno** (no hay Chromium ni Playwright instalados): la partida completa con LLM real, la revisión visual y el despliegue en Vercel quedan como comprobación manual del usuario.
+- El build estático se sirvió con `vite preview` y respondió 200 con `dist/engine/` completo.
+- **GitHub Actions** ejecutó `npm ci`, lint, typecheck, las 120 pruebas y el build en el repositorio: correcto. El workflow hace el checkout con git explícito porque el repositorio usa formato de objeto SHA-256 y `actions/checkout` todavía no lo soporta (ver `docs/DECISIONS.md`).
+- **No se pudo hacer una prueba E2E en navegador en este entorno** (no hay Chromium ni Playwright instalados): la partida completa con LLM real, la revisión visual y el despliegue en Vercel quedan como comprobación manual del usuario.
 
 ## Estilo visual y animación
 
