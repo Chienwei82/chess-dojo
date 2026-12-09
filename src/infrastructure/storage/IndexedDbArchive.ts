@@ -14,7 +14,6 @@ import {
   PROGRESS_STORE,
   REVIEWS_STORE,
 } from './idbMigrations';
-import type { UpgradeDatabase } from './idbMigrations';
 
 interface DojoSchema extends DBSchema {
   games: {
@@ -41,15 +40,27 @@ export class IndexedDbArchive implements ArchivePort {
   private database: Promise<IDBPDatabase<DojoSchema>> | null = null;
 
   private open(): Promise<IDBPDatabase<DojoSchema>> {
-    this.database ??= openDB<DojoSchema>(DATABASE_NAME, DATABASE_VERSION, {
-      upgrade: (db, oldVersion) => {
-        applyMigrations(db as unknown as UpgradeDatabase, oldVersion);
+    this.database ??= this.openDatabase();
+    return this.database;
+  }
+
+  /**
+   * Si la apertura falla (modo privado, versión futura, base bloqueada) el error no se cachea:
+   * la siguiente llamada vuelve a intentarlo en lugar de dejar la sesión sin persistencia.
+   */
+  private openDatabase(): Promise<IDBPDatabase<DojoSchema>> {
+    const opening = openDB<DojoSchema>(DATABASE_NAME, DATABASE_VERSION, {
+      upgrade: (db, oldVersion, _newVersion, transaction) => {
+        applyMigrations(db, oldVersion, transaction);
       },
     }).then(async (db) => {
       await db.put(META_STORE, { key: 'schemaVersion', schemaVersion: DATABASE_VERSION });
       return db;
     });
-    return this.database;
+    void opening.catch(() => {
+      if (this.database === opening) this.database = null;
+    });
+    return opening;
   }
 
   async saveGame(game: StoredGame): Promise<void> {

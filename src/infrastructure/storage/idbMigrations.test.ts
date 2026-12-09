@@ -20,7 +20,7 @@ class FakeStore implements UpgradeStore {
 
 class FakeDatabase implements UpgradeDatabase {
   readonly stores = new Map<string, FakeStore>();
-  readonly transactions: string[] = [];
+  readonly objectStores: string[] = [];
   readonly objectStoreNames = { contains: (name: string): boolean => this.stores.has(name) };
 
   createObjectStore(name: string): FakeStore {
@@ -29,22 +29,19 @@ class FakeDatabase implements UpgradeDatabase {
     return store;
   }
 
-  transaction(name: string): { objectStore: (store: string) => FakeStore } {
-    this.transactions.push(name);
-    return {
-      objectStore: (store: string) => {
-        const found = this.stores.get(store);
-        if (!found) throw new Error(`Almacén inexistente: ${store}`);
-        return found;
-      },
-    };
+  /** Doble de la transacción `versionchange`: registra el almacén al que se pide el índice. */
+  objectStore(name: string): FakeStore {
+    this.objectStores.push(name);
+    const found = this.stores.get(name);
+    if (!found) throw new Error(`Almacén inexistente: ${name}`);
+    return found;
   }
 }
 
 describe('migraciones de IndexedDB', () => {
   it('crea los almacenes y el índice de partidas al abrir una base nueva', () => {
     const db = new FakeDatabase();
-    applyMigrations(db, 0);
+    applyMigrations(db, 0, db);
     expect([...db.stores.keys()].sort()).toEqual(
       [GAMES_STORE, REVIEWS_STORE, PROGRESS_STORE, META_STORE].sort(),
     );
@@ -61,18 +58,18 @@ describe('migraciones de IndexedDB', () => {
     db.createObjectStore(PROGRESS_STORE);
     db.createObjectStore(META_STORE);
 
-    applyMigrations(db, 1);
+    applyMigrations(db, 1, db);
     expect(db.stores.size).toBe(4);
     expect(games.indexes).toEqual(['finishedAt', 'level']);
-    expect(db.transactions).toEqual([GAMES_STORE]);
+    expect(db.objectStores).toEqual([GAMES_STORE]);
   });
 
   it('no toca nada si la base ya está en la versión del código', () => {
     const db = new FakeDatabase();
-    applyMigrations(db, 0);
-    db.transactions.length = 0;
-    applyMigrations(db, DATABASE_VERSION);
-    expect(db.transactions).toEqual([]);
+    applyMigrations(db, 0, db);
+    db.objectStores.length = 0;
+    applyMigrations(db, DATABASE_VERSION, db);
+    expect(db.objectStores).toEqual([]);
     expect(db.stores.get(GAMES_STORE)?.indexes).toEqual(['finishedAt', 'level']);
   });
 });
