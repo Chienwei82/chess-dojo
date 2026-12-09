@@ -31,8 +31,13 @@ function download(filename: string, content: string, type: string): void {
   const link = document.createElement('a');
   link.href = url;
   link.download = filename;
+  link.rel = 'noopener';
+  // Firefox y Safari pueden ignorar el clic si el ancla no está en el documento, y revocar la
+  // URL en el mismo tick cancela la descarga en Safari.
+  document.body.append(link);
   link.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function statusText(state: GameSessionState, t: Translator): string {
@@ -197,6 +202,7 @@ export function App({ composition }: { composition: Composition }) {
   }));
   const stages = hintStagesForLevel(state.level);
   const userCanMove = state.game.turn === 'w' && !state.game.isGameOver;
+  const reviewing = reviewPly !== null;
   const historyLength = state.game.history.length;
   const previewGame = useMemo(
     () => (reviewPly === null || historyLength === 0 ? null : session.previewPly(reviewPly)),
@@ -217,6 +223,22 @@ export function App({ composition }: { composition: Composition }) {
       level: getLevel(lastGame.level),
     });
   };
+
+  /** La revisión pertenece a la última partida terminada: una partida nueva la invalida. */
+  const clearReview = () => {
+    reviewer.reset();
+    setLastGame(null);
+    setReviewPly(null);
+  };
+
+  const startNewGame = () => {
+    audioDirector.playUi();
+    session.newGame();
+    chat.reset();
+    clearReview();
+  };
+
+  const closeAi = useCallback(() => setAiOpen(false), []);
 
   const exportData = async (): Promise<void> => {
     try {
@@ -331,7 +353,7 @@ export function App({ composition }: { composition: Composition }) {
             bestMove={state.insight?.bestMove ?? null}
             showBar={state.level.help.evaluationBar}
             showArrow={state.level.help.bestMoveArrow}
-            disabled={!userCanMove}
+            disabled={!userCanMove || reviewing}
             settings={aiConfig}
             onRequestHint={() => session.requestHint()}
             onClearHint={() => session.clearHint()}
@@ -373,12 +395,7 @@ export function App({ composition }: { composition: Composition }) {
             <button
               className="button-primary"
               type="button"
-              onClick={() => {
-                audioDirector.playUi();
-                session.newGame();
-                chat.reset();
-                setReviewPly(null);
-              }}
+              onClick={startNewGame}
             >
               {t('newGame')}
             </button>
@@ -416,10 +433,10 @@ export function App({ composition }: { composition: Composition }) {
 
           <ChatPanel
             state={chatState}
-            legalMoves={userCanMove ? state.game.legalMoves : []}
+            legalMoves={userCanMove && !reviewing ? state.game.legalMoves : []}
             settings={aiConfig}
             hasProvider={Boolean(apiKey && aiConfig.model)}
-            disabled={!userCanMove}
+            disabled={!userCanMove || reviewing}
             onAsk={(move, question) => {
               void chat.ask({
                 question,
@@ -513,7 +530,7 @@ export function App({ composition }: { composition: Composition }) {
                 const loaded = session.loadFen(fen);
                 if (loaded) {
                   chat.reset();
-                  setReviewPly(null);
+                  clearReview();
                 }
                 return loaded;
               }}
@@ -613,7 +630,7 @@ export function App({ composition }: { composition: Composition }) {
           initialRemembered={remembered}
           onSave={saveAi}
           onForget={forgetAi}
-          onClose={() => setAiOpen(false)}
+          onClose={closeAi}
           t={t}
         />
       )}
