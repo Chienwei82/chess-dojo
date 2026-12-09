@@ -16,6 +16,8 @@ npm run dev
 
 `npm ci` ejecuta `postinstall`, que inspecciona `node_modules/stockfish/bin`, copia el build **lite single-threaded** y su WASM a `public/engine/`, y genera `manifest.json`. Ese directorio está ignorado: no hace falta descargar el motor manualmente ni usar CDN, COOP o COEP.
 
+`npm run dev` escucha en `0.0.0.0`, así que además de `Local: http://localhost:5173/` Vite imprime una línea `Network` (por ejemplo `http://192.168.1.20:5173/`) que puedes abrir desde el móvil u otro equipo de la misma red. `npm run preview` hace lo mismo en el puerto 4173. Es una comodidad de desarrollo en una red de confianza: mientras la pestaña esté abierta, cualquier dispositivo de esa red puede usar la aplicación y la key que tengas cargada. Para escuchar solo en esta máquina, `npm run dev -- --host localhost`. Si accedes por un nombre de host en vez de por IP, Vite lo rechaza por defecto; permítelo con `__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=mi-equipo.local npm run dev`.
+
 Comandos:
 
 ```bash
