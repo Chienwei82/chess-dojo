@@ -8,6 +8,9 @@
   },
   "scripts": {
     "dev": "vite",
+    "predev": "node scripts/vite-lock.mjs status",
+    "dev:status": "node scripts/vite-lock.mjs status --quiet",
+    "dev:stop": "node scripts/vite-lock.mjs stop",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "lint": "eslint . --max-warnings=0",
