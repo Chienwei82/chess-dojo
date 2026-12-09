@@ -838,6 +838,34 @@ h2 {
   border: 0;
 }
 
+.error-screen {
+  display: grid;
+  gap: 12px;
+  place-content: center;
+  max-width: 620px;
+  margin: 0 auto;
+  min-height: 100dvh;
+  padding: 24px;
+  text-align: center;
+}
+.error-screen h1 {
+  font-size: 1.35rem;
+  letter-spacing: 0.04em;
+}
+.error-screen pre {
+  padding: 10px;
+  overflow-x: auto;
+  border: 1px solid #6b3a44;
+  border-radius: 9px;
+  background: #2c1d24;
+  font-size: 0.78rem;
+  text-align: left;
+  white-space: pre-wrap;
+}
+.error-screen button {
+  justify-self: center;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
