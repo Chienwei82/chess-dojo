@@ -18,9 +18,18 @@ npm run dev
 
 `npm run dev` escucha en `0.0.0.0`, así que además de `Local: http://localhost:5173/` Vite imprime una línea `Network` (por ejemplo `http://192.168.1.20:5173/`) que puedes abrir desde el móvil u otro equipo de la misma red. `npm run preview` hace lo mismo en el puerto 4173. Es una comodidad de desarrollo en una red de confianza: mientras la pestaña esté abierta, cualquier dispositivo de esa red puede usar la aplicación y la key que tengas cargada. Para escuchar solo en esta máquina, `npm run dev -- --host localhost`. Si accedes por un nombre de host en vez de por IP, Vite lo rechaza por defecto; permítelo con `__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=mi-equipo.local npm run dev`.
 
+Vite 8 admite **un solo servidor por proyecto**: escribe un bloqueo en `node_modules/.vite/lock/` y un segundo `npm run dev` falla con `Found another Vite dev process for this project`. Si el servidor anterior quedó huérfano (cerraste la terminal que lo lanzó), `npm run dev` ahora lo detecta en `predev` y lo explica:
+
+```bash
+npm run dev:status   # muestra los servidores vivos de este proyecto
+npm run dev:stop     # los detiene (SIGTERM y SIGKILL si no cede) y limpia el bloqueo
+```
+
 Comandos:
 
 ```bash
+npm run dev:status    # servidores de Vite vivos de este proyecto
+npm run dev:stop      # detenerlos y liberar el bloqueo
 npm run lint          # ESLint sin warnings
 npm run typecheck     # TypeScript strict
 npm test              # Vitest, dominio y aplicación
@@ -68,25 +77,25 @@ Un endpoint compatible alojado en otro origen debe aceptar `POST`, el header `Au
 
 ## Datos y privacidad
 
-- **IndexedDB** (`chess-dojo`, versión 2) guarda partidas, revisiones y progreso tras el puerto `ArchivePort`. Las migraciones son aditivas: v1 crea los almacenes y v2 añade el índice `level` sin borrar datos. Si el navegador bloquea IndexedDB (modo privado), la aplicación usa un archivo en memoria y lo avisa en el panel.
+- **IndexedDB** (`chess-dojo`, versión 2) guarda partidas, revisiones y progreso tras el puerto `ArchivePort`. Las migraciones son aditivas: v1 crea los almacenes y v2 añade el índice `level` sin borrar datos; los índices se crean con la transacción `versionchange` que IndexedDB entrega al abrir la base, porque `IDBDatabase.transaction()` no se puede usar mientras esa transacción está viva. Si una apertura falla, el error no se cachea: la siguiente operación reintenta. Si el navegador bloquea IndexedDB (modo privado), la aplicación usa un archivo en memoria y lo avisa en el panel.
 - **Exportar JSON** genera un paquete versionado (`format: chess-dojo-backup`, `version: 1`) con ajustes, ajustes de IA sin clave, partidas, revisiones y progreso. **Importar JSON** valida con zod, rechaza versiones futuras y sustituye los datos; tras importar se recarga la página para aplicar los ajustes. **Borrar todos mis datos** elimina partidas, revisiones, progreso, ajustes, ajustes de IA y la clave guardada, y recarga la aplicación.
 - La exportación no contiene claves: el contrato de ajustes no tiene ese campo y una prueba comprueba que el JSON no menciona `apiKey` ni `authorization`.
 
 ## Accesibilidad y móvil
 
 - Objetivos táctiles de 44 px como mínimo, foco visible, `aria-pressed` en interruptores, `role="status"` en avisos y `aria-live` en el chat; la barra de evaluación expone su etiqueta como `img` con texto alternativo y contraste alto. Nada depende de _hover_.
-- El tablero 3D se maneja con puntero o toque (selección de origen y destino); el resto de la interfaz —paneles, pistas, revisión, chat, escalera y datos— es navegable por teclado con botones, campos y una tabla etiquetada. No hay trampas de foco ni diálogos sin cierre.
+- El tablero 3D se maneja con puntero o toque (selección de origen y destino); el resto de la interfaz —paneles, pistas, revisión, chat, escalera y datos— es navegable por teclado con botones, campos y una tabla etiquetada. Los diálogos se cierran con **Escape** además de con su botón, y un límite de error (`ErrorBoundary`) muestra un aviso con la opción de recargar en lugar de dejar la página en blanco.
 - Vista responsive: en vertical el tablero va arriba y el panel inferior hace scroll; en horizontal el panel es lateral. `viewport-fit=cover`, safe areas y `touch-action` controlado en el canvas.
 - El render se pausa con la pestaña oculta, el DPR está limitado (1,5 móvil / 2 escritorio) y el modo estudio o «reducir animaciones» elimina el bucle continuo. La música arranca apagada y solo se crea el `AudioContext` con un gesto.
 - Las nuevas pistas, la flecha y la barra no añaden bucles de render: la flecha se reconstruye solo cuando cambia la mejor jugada y la revisión usa el modo de sincronización instantánea.
 
 ## Verificación de la v1
 
-- `npm run lint`, `npm run typecheck`, `npm test` (120 pruebas en 31 archivos) y `npm run build` pasan; Prettier está limpio.
+- `npm run lint`, `npm run typecheck`, `npm test` (122 pruebas en 32 archivos) y `npm run build` pasan; Prettier está limpio.
 - Pruebas nuevas de la FASE 5: barra y etiquetas, pistas por nivel y temas, precisión y momentos críticos, escalera (subida, bajada, tablas, topes), migraciones de IndexedDB (v0→v2 y v1→v2), exportación/importación/borrado de datos con rechazo de JSON roto, forma inválida y versión futura, revisión (una sola evaluación por posición, resumen con modelo de revisión, cancelación) y chat (streaming, sin streaming, sin proveedor, jugada ilegal y error del proveedor).
 - El build estático se sirvió con `vite preview` y respondió 200 con `dist/engine/` completo.
-- **GitHub Actions** ejecutó `npm ci`, lint, typecheck, las 120 pruebas y el build en el repositorio: correcto. El workflow hace el checkout con git explícito porque el repositorio usa formato de objeto SHA-256 y `actions/checkout` todavía no lo soporta (ver `docs/DECISIONS.md`).
-- **No se pudo hacer una prueba E2E en navegador en este entorno** (no hay Chromium ni Playwright instalados): la partida completa con LLM real, la revisión visual y el despliegue en Vercel quedan como comprobación manual del usuario.
+- **GitHub Actions** ejecutó `npm ci`, lint, typecheck, las pruebas y el build en el repositorio: correcto. El workflow hace el checkout con git explícito porque el repositorio usa formato de objeto SHA-256 y `actions/checkout` todavía no lo soporta (ver `docs/DECISIONS.md`).
+- **Comprobación en navegador (2026-12-09):** con Chromium 159 headless y el protocolo de depuración se cargó la aplicación, se jugó c2–c4 con clics reales sobre el canvas 3D (respuesta c5 del motor), se confirmó que la base `chess-dojo` queda en versión 2 con el índice `games.level` y que la importación de un paquete JSON escribe partida y progreso en IndexedDB, sin excepciones ni avisos en consola. La partida completa con un LLM real, la revisión visual y el despliegue en Vercel siguen siendo comprobación manual del usuario.
 
 ## Estilo visual y animación
 

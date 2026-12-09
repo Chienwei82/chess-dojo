@@ -392,11 +392,7 @@ export function App({ composition }: { composition: Composition }) {
           </section>
 
           <div className="action-grid">
-            <button
-              className="button-primary"
-              type="button"
-              onClick={startNewGame}
-            >
+            <button className="button-primary" type="button" onClick={startNewGame}>
               {t('newGame')}
             </button>
             <button
