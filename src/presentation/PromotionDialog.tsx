@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import type { PromotionPiece } from '../domain/chess';
 import type { Translator } from '../i18n';
 
@@ -19,6 +20,14 @@ const PIECES: {
 ];
 
 export function PromotionDialog({ onSelect, onCancel, t }: PromotionDialogProps) {
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onCancel();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [onCancel]);
+
   return (
     <div className="dialog-backdrop" role="presentation">
       <section

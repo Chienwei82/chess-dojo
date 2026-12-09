@@ -38,6 +38,13 @@ export function AiSettingsDialog({
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => () => abortRef.current?.abort(), []);
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
 
   const update = <Key extends keyof AiSettings>(key: Key, value: AiSettings[Key]) => {
     setDraft((current) => ({ ...current, [key]: value }));
