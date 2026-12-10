@@ -4,8 +4,12 @@ import type { Square } from '../domain/chess';
 import { FILES } from '../domain/chess';
 import { disposeObject } from './dispose';
 
-const LIGHT_SQUARE = 0xd8c6a7;
-const DARK_SQUARE = 0x56617d;
+const LIGHT_SQUARE = 0xd9c5a3;
+const DARK_SQUARE = 0x525f7d;
+const LAST_MOVE = 0xb08055;
+const SELECTED = 0x6bd4ae;
+const CHECK = 0xd95d73;
+const ACCENT = 0xe7bc6a;
 
 export function squarePosition(square: Square): THREE.Vector3 {
   const file = FILES.indexOf(square[0] as (typeof FILES)[number]);
@@ -20,6 +24,7 @@ export class BoardScene {
     THREE.Mesh<THREE.BufferGeometry, THREE.MeshToonMaterial>
   >();
   private readonly markers: THREE.Group[] = [];
+  private readonly lastMoveMarkers: THREE.Mesh[] = [];
 
   constructor() {
     const gradient = new THREE.DataTexture(
@@ -45,7 +50,7 @@ export class BoardScene {
     underside.position.y = -1.55;
     underside.rotation.y = Math.PI / 8;
     this.group.add(underside);
-    const trim = new THREE.Mesh(new THREE.TorusGeometry(4.65, 0.055, 5, 8), toon(0xd89c79));
+    const trim = new THREE.Mesh(new THREE.TorusGeometry(4.65, 0.055, 5, 8), toon(ACCENT));
     trim.rotation.x = Math.PI / 2;
     trim.rotation.z = Math.PI / 8;
     trim.position.y = -0.13;
@@ -69,6 +74,7 @@ export class BoardScene {
     }
     this.addCoordinates();
     this.createMarkerPool();
+    this.createLastMoveMarkers();
     this.group.add(this.highlights);
   }
 
@@ -79,11 +85,32 @@ export class BoardScene {
     for (const [square, tile] of this.tiles) {
       const file = FILES.indexOf(square[0] as (typeof FILES)[number]);
       let color = (file + Number(square[1])) % 2 === 0 ? DARK_SQUARE : LIGHT_SQUARE;
-      if (square === lastFrom || square === lastTo) color = 0xc69a70;
-      if (square === selected) color = 0x62b89f;
-      if (square === state.game.checkedKing) color = 0xcf6579;
+      let emissive = 0x000000;
+      if (square === lastFrom || square === lastTo) color = LAST_MOVE;
+      if (square === selected) {
+        color = SELECTED;
+        emissive = 0x123f34;
+      }
+      if (square === state.game.checkedKing) {
+        color = CHECK;
+        emissive = 0x4a101a;
+      }
       tile.material.color.setHex(color);
+      tile.material.emissive.setHex(emissive);
+      tile.material.emissiveIntensity = 0.35;
     }
+
+    this.lastMoveMarkers.forEach((marker) => (marker.visible = false));
+    if (lastFrom && lastTo) {
+      [lastFrom, lastTo].forEach((square, index) => {
+        const marker = this.lastMoveMarkers[index];
+        if (!marker) return;
+        marker.visible = true;
+        marker.position.copy(squarePosition(square));
+        marker.position.y = 0.025;
+      });
+    }
+
     this.markers.forEach((marker) => (marker.visible = false));
     state.legalMoves.slice(0, this.markers.length).forEach((move, index) => {
       const marker = this.markers[index]!;
@@ -139,18 +166,37 @@ export class BoardScene {
     return sprite;
   }
 
+  private createLastMoveMarkers(): void {
+    const geometry = new THREE.RingGeometry(0.36, 0.44, 4);
+    const material = new THREE.MeshBasicMaterial({
+      color: ACCENT,
+      transparent: true,
+      opacity: 0.55,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    for (let index = 0; index < 2; index += 1) {
+      const marker = new THREE.Mesh(geometry, material);
+      marker.rotation.x = -Math.PI / 2;
+      marker.rotation.z = Math.PI / 4;
+      marker.visible = false;
+      this.lastMoveMarkers.push(marker);
+      this.highlights.add(marker);
+    }
+  }
+
   private createMarkerPool(): void {
     const dotGeometry = new THREE.CircleGeometry(0.12, 20);
     const ringGeometry = new THREE.RingGeometry(0.31, 0.42, 24);
     const dotMaterial = new THREE.MeshBasicMaterial({
-      color: 0x77e0b5,
+      color: SELECTED,
       transparent: true,
       opacity: 0.9,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
     const ringMaterial = dotMaterial.clone();
-    ringMaterial.color.setHex(0xffc078);
+    ringMaterial.color.setHex(ACCENT);
     for (let index = 0; index < 32; index += 1) {
       const marker = new THREE.Group();
       const dot = new THREE.Mesh(dotGeometry, dotMaterial);
