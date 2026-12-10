@@ -25,6 +25,7 @@ export class PieceModel {
   readonly face: THREE.Group;
   private expression: PieceExpression = 'neutral';
   private studyMode = false;
+  private readonly faceBaseY: number;
 
   constructor(
     readonly type: PieceType,
@@ -34,6 +35,7 @@ export class PieceModel {
     this.root = parts.root;
     this.visual = parts.visual;
     this.face = parts.face;
+    this.faceBaseY = parts.face.position.y;
     this.root.userData.pieceModel = this;
   }
 
@@ -93,6 +95,8 @@ export class PieceModel {
       }
       this.parts.leftEye.position.x = -0.105 + look.x * 0.018;
       this.parts.rightEye.position.x = 0.105 + look.x * 0.018;
+      this.face.position.y =
+        this.faceBaseY + Math.sin(timeSeconds * 1.6 + this.parts.phase) * 0.006;
       this.face.rotation.y = look.x * 0.08;
       this.face.rotation.x = -look.y * 0.04;
     }
@@ -105,6 +109,7 @@ export class PieceModel {
     this.visual.scale.set(1, 1, 1);
     this.parts.leftEye.scale.y = 1.25;
     this.parts.rightEye.scale.y = 1.25;
+    this.face.position.y = this.faceBaseY;
   }
 
   remove(): void {

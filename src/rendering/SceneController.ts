@@ -16,7 +16,7 @@ import type {
   RenderPreferences,
 } from '../domain/ports/BoardRenderer';
 import type { RenderQuality } from '../domain/ports/StoragePort';
-import { qualityProfile } from '../domain/visualSettings';
+import { QualityGovernor, qualityProfile } from '../domain/visualSettings';
 import { isMobileDevice } from '../infrastructure/browser/quality';
 import { BoardScene, squarePosition } from './BoardScene';
 import { disposeObject } from './dispose';
@@ -48,7 +48,9 @@ export class SceneController implements BoardRenderer {
   private pointerStart: { x: number; y: number } | null = null;
   private frame = 0;
   private disposed = false;
-  private quality: RenderQuality;
+  private appliedQuality: RenderQuality;
+  private readonly governor: QualityGovernor;
+  private lastFrame: number | null = null;
   private preferences: RenderPreferences = { studyMode: false, reducedMotion: false };
   private latestState: BoardRenderState | null = null;
   private renderedGame: GameSnapshot | null = null;
@@ -66,14 +68,15 @@ export class SceneController implements BoardRenderer {
     private readonly onAnimationActivity: (active: boolean) => void = () => {},
     private readonly onAnimationStart: (plan: MoveAnimationPlan) => void = () => {},
   ) {
-    this.quality = quality;
+    this.appliedQuality = quality;
+    this.governor = new QualityGovernor(quality);
     this.renderer = new THREE.WebGLRenderer({
       antialias: quality !== 'low',
       powerPreference: 'high-performance',
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.88;
+    this.renderer.toneMappingExposure = 0.92;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.domElement.setAttribute('aria-label', 'Tablero de ajedrez interactivo');
     this.renderer.domElement.setAttribute('role', 'application');
@@ -103,6 +106,7 @@ export class SceneController implements BoardRenderer {
     this.sun.shadow.camera.top = 6;
     this.sun.shadow.camera.bottom = -6;
     this.sun.shadow.bias = -0.0005;
+    this.sun.shadow.normalBias = 0.02;
     this.scene.add(this.sun);
     const rim = new THREE.DirectionalLight(0x9ba9ff, 1.75);
     rim.position.set(5, 5, -6);
@@ -164,8 +168,14 @@ export class SceneController implements BoardRenderer {
   }
 
   setQuality(quality: RenderQuality): void {
-    this.quality = quality;
+    this.governor.reset(quality);
+    this.applyQuality(quality);
+  }
+
+  private applyQuality(quality: RenderQuality): void {
+    this.appliedQuality = quality;
     const profile = qualityProfile(quality, isMobileDevice(), window.devicePixelRatio || 1);
+    this.renderer.domElement.dataset.quality = quality;
     this.renderer.setPixelRatio(profile.pixelRatio);
     this.renderer.shadowMap.enabled = profile.shadows;
     this.sun.shadow.mapSize.set(profile.shadowMapSize, profile.shadowMapSize);
@@ -175,7 +185,6 @@ export class SceneController implements BoardRenderer {
     this.environment.configure(profile, this.preferences.studyMode);
     this.configureComposer(profile.bloom);
     this.composer?.setPixelRatio(profile.pixelRatio);
-    this.resize();
     this.invalidate();
   }
 
@@ -184,7 +193,7 @@ export class SceneController implements BoardRenderer {
     this.preferences = { ...preferences };
     this.factory.setStudyMode(preferences.studyMode);
     this.environment.configure(
-      qualityProfile(this.quality, isMobileDevice(), window.devicePixelRatio || 1),
+      qualityProfile(this.appliedQuality, isMobileDevice(), window.devicePixelRatio || 1),
       preferences.studyMode,
     );
     this.controls.enableDamping = !preferences.studyMode && !preferences.reducedMotion;
@@ -211,11 +220,30 @@ export class SceneController implements BoardRenderer {
 
   setView(view: 'orbit' | 'top'): void {
     this.view = this.preferences.studyMode ? 'top' : view;
-    this.camera.position.set(0, this.view === 'top' ? 13 : 8.5, this.view === 'top' ? 0.01 : 10.5);
     this.controls.enableRotate = this.view === 'orbit' && !this.preferences.studyMode;
-    this.controls.target.set(0, 0, 0);
-    this.controls.update();
+    this.fitCamera();
     this.invalidate();
+  }
+
+  /** Ajusta la distancia de cámara para que el tablero completo quepa en el aspect actual. */
+  private fitCamera(): void {
+    const target = new THREE.Vector3(0, 0, 0);
+    const half = 4.85;
+    const tan = Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2);
+    const distance = Math.max(half / tan, half / (tan * Math.max(this.camera.aspect, 0.4))) * 1.08;
+    const spherical = new THREE.Spherical().setFromVector3(
+      this.camera.position.clone().sub(target),
+    );
+    spherical.radius = distance;
+    spherical.phi =
+      this.view === 'top' ? 0.03 : THREE.MathUtils.clamp(spherical.phi, 0.55, Math.PI * 0.44);
+    if (this.view === 'top') spherical.theta = 0;
+    this.camera.position.copy(target).add(new THREE.Vector3().setFromSpherical(spherical));
+    this.controls.minDistance = Math.min(8, distance * 0.55);
+    this.controls.maxDistance = Math.max(19, distance * 1.35);
+    this.controls.target.copy(target);
+    this.camera.updateProjectionMatrix();
+    this.controls.update();
   }
 
   setArrow(arrow: BoardArrow | null): void {
@@ -504,6 +532,7 @@ export class SceneController implements BoardRenderer {
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height, false);
     this.composer?.setSize(width, height);
+    this.fitCamera();
     this.invalidate();
   };
 
@@ -515,6 +544,8 @@ export class SceneController implements BoardRenderer {
   private readonly animate = (timestamp: number): void => {
     this.frame = 0;
     if (this.disposed || document.hidden) return;
+    const delta = this.lastFrame === null ? 0 : timestamp - this.lastFrame;
+    this.lastFrame = timestamp;
     this.queue.tick(timestamp);
     const active = this.queue.active;
     if (active) this.applyAnimation(active.plan, this.queue.progress);
@@ -527,11 +558,20 @@ export class SceneController implements BoardRenderer {
     this.controls.update();
     if (this.composer) this.composer.render();
     else this.renderer.render(this.scene, this.camera);
-    if (animateIdle || this.queue.isAnimating) this.invalidate();
+    if (animateIdle || this.queue.isAnimating) {
+      if (delta > 0) {
+        const suggested = this.governor.sample(delta);
+        if (suggested) this.applyQuality(suggested);
+      }
+      this.invalidate();
+    } else {
+      this.lastFrame = null;
+    }
   };
 
   private readonly onVisibilityChange = (): void => {
     this.queue.setPaused(document.hidden);
+    this.lastFrame = null;
     if (document.hidden) {
       cancelAnimationFrame(this.frame);
       this.frame = 0;

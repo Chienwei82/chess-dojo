@@ -17,5 +17,18 @@ export default defineConfig({
   },
   build: {
     target: 'es2022',
+    // `three` vive en un chunk propio que solo se carga al montar el tablero (import diferido).
+    // El límite sube por encima de ese chunk conocido para que el aviso siga señalando regresiones.
+    chunkSizeWarningLimit: 760,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: 'three', test: /node_modules[\\/]three[\\/]/ },
+            { name: 'react', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
+          ],
+        },
+      },
+    },
   },
 });

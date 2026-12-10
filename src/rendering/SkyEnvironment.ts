@@ -16,16 +16,16 @@ export class SkyEnvironment {
     canvas.height = 512;
     const context = canvas.getContext('2d')!;
     const gradient = context.createLinearGradient(0, 0, 0, 512);
-    gradient.addColorStop(0, '#354b78');
-    gradient.addColorStop(0.42, '#b5788d');
-    gradient.addColorStop(0.72, '#f2ad8c');
-    gradient.addColorStop(1, '#f8d5aa');
+    gradient.addColorStop(0, '#344a74');
+    gradient.addColorStop(0.42, '#a9708b');
+    gradient.addColorStop(0.72, '#eb9f83');
+    gradient.addColorStop(1, '#f7cf9d');
     context.fillStyle = gradient;
     context.fillRect(0, 0, 32, 512);
     this.background = new THREE.CanvasTexture(canvas);
     this.background.colorSpace = THREE.SRGBColorSpace;
     scene.background = this.background;
-    scene.fog = new THREE.Fog(0xb98291, 19, 38);
+    scene.fog = new THREE.Fog(0xb37f8f, 19, 38);
 
     const sun = new THREE.Sprite(
       new THREE.SpriteMaterial({ map: this.glowTexture(), transparent: true, depthWrite: false }),
