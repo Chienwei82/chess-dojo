@@ -44,6 +44,8 @@ Juegas con blancas. Toca una pieza y luego una casilla marcada; en escritorio ta
 
 Los **ajustes simples** (nivel, modo, calidad, estudio, animaciones, música y efectos) viven en `localStorage`. Las **partidas terminadas, las revisiones y el progreso de la escalera** se guardan en IndexedDB detrás de un puerto de archivo propio (`ArchivePort`), en tu navegador y sin cuentas. La sección **Datos y privacidad** exporta e importa un JSON versionado y borra todo.
 
+El panel se organiza en tres pestañas: **Jugar** (rival, acciones, coach e historial), **Entrenar** (revisión, chat y escalera) y **Ajustes** (resumen y accesos a preferencias, IA y datos). Las acciones de partida quedan fijas al hacer scroll, el historial y la exportación PGN/FEN se despliegan y los ajustes pesados viven en diálogos para no llenar el panel. Los cambios de preferencias se guardan solos con un pequeño retardo.
+
 ## Configurar la IA (BYOK)
 
 Abre **Ajustes de IA**, elige proveedor y escribe libremente el modelo. Los presets son una lista editable y vacía por defecto: la aplicación no impone identificadores de modelos. El campo opcional de **modelo de revisión** se usa para el resumen post-partida; si lo dejas vacío se reutiliza el modelo del rival. El chat del coach usa siempre el modelo principal.
@@ -84,18 +86,19 @@ Un endpoint compatible alojado en otro origen debe aceptar `POST`, el header `Au
 ## Accesibilidad y móvil
 
 - Objetivos táctiles de 44 px como mínimo, foco visible, `aria-pressed` en interruptores, `role="status"` en avisos y `aria-live` en el chat; la barra de evaluación expone su etiqueta como `img` con texto alternativo y contraste alto. Nada depende de _hover_.
-- El tablero 3D se maneja con puntero o toque (selección de origen y destino); el resto de la interfaz —paneles, pistas, revisión, chat, escalera y datos— es navegable por teclado con botones, campos y una tabla etiquetada. Los diálogos se cierran con **Escape** además de con su botón, y un límite de error (`ErrorBoundary`) muestra un aviso con la opción de recargar en lugar de dejar la página en blanco.
+- El tablero 3D se maneja con puntero o toque (selección de origen y destino); el resto de la interfaz —pestañas, paneles, pistas, revisión, chat, escalera y datos— es navegable por teclado con botones, campos y una tabla etiquetada. Las pestañas responden a flechas, Inicio y Fin; los diálogos atrapan el foco, se cierran con **Escape** y devuelven el foco al botón que los abrió. Un límite de error (`ErrorBoundary`) muestra un aviso con la opción de recargar en lugar de dejar la página en blanco.
 - Vista responsive: en vertical el tablero va arriba y el panel inferior hace scroll; en horizontal el panel es lateral. `viewport-fit=cover`, safe areas y `touch-action` controlado en el canvas.
 - El render se pausa con la pestaña oculta, el DPR está limitado (1,5 móvil / 2 escritorio) y el modo estudio o «reducir animaciones» elimina el bucle continuo. La música arranca apagada y solo se crea el `AudioContext` con un gesto.
 - Las nuevas pistas, la flecha y la barra no añaden bucles de render: la flecha se reconstruye solo cuando cambia la mejor jugada y la revisión usa el modo de sincronización instantánea.
 
 ## Verificación de la v1
 
-- `npm run lint`, `npm run typecheck`, `npm test` (122 pruebas en 32 archivos) y `npm run build` pasan; Prettier está limpio.
+- `npm run lint`, `npm run typecheck`, `npm test` (127 pruebas en 32 archivos) y `npm run build` pasan; Prettier está limpio.
 - Pruebas nuevas de la FASE 5: barra y etiquetas, pistas por nivel y temas, precisión y momentos críticos, escalera (subida, bajada, tablas, topes), migraciones de IndexedDB (v0→v2 y v1→v2), exportación/importación/borrado de datos con rechazo de JSON roto, forma inválida y versión futura, revisión (una sola evaluación por posición, resumen con modelo de revisión, cancelación) y chat (streaming, sin streaming, sin proveedor, jugada ilegal y error del proveedor).
 - El build estático se sirvió con `vite preview` y respondió 200 con `dist/engine/` completo.
 - **GitHub Actions** ejecutó `npm ci`, lint, typecheck, las pruebas y el build en el repositorio: correcto. El workflow hace el checkout con git explícito porque el repositorio usa formato de objeto SHA-256 y `actions/checkout` todavía no lo soporta (ver `docs/DECISIONS.md`).
 - **Comprobación en navegador (2026-12-09):** con Chromium 159 headless y el protocolo de depuración se cargó la aplicación, se jugó c2–c4 con clics reales sobre el canvas 3D (respuesta c5 del motor), se confirmó que la base `chess-dojo` queda en versión 2 con el índice `games.level` y que la importación de un paquete JSON escribe partida y progreso en IndexedDB, sin excepciones ni avisos en consola. La partida completa con un LLM real, la revisión visual y el despliegue en Vercel siguen siendo comprobación manual del usuario.
+- **Comprobación de interfaz (2026-12-10):** Chromium 159 headless sobre el build de `vite preview` en 1440x900 y 390x844: las tres pestañas aíslan su contenido y responden a flechas; los diálogos atrapan el foco y lo devuelven al cerrar con Escape; historial y exportación se despliegan; el móvil no tiene scroll horizontal; una jugada real c2–c4 recibe e5 del motor en 1,5 s y el cambio de calidad persiste tras recargar. Sin errores de consola (solo avisos de GPU de SwiftShader).
 
 ## Estilo visual y animación
 
@@ -106,7 +109,9 @@ Un endpoint compatible alojado en otro origen debe aceptar `POST`, el header `Au
 - **Estudio y accesibilidad:** el modo estudio fuerza vista cenital, oculta caras/pétalos y detiene el render continuo. «Reducir animaciones» y `prefers-reduced-motion` resuelven cada estado sin esperas. Toda animación larga es saltable y no se depende de hover.
 - **Rendimiento:** DPR limitado a 1,5 en móvil y 2 en escritorio; baja usa DPR 1 y desactiva contornos, sombras, bloom y pétalos. La media reduce pétalos y sombras; la alta añade rim y bloom. El render se pausa con la pestaña oculta y no hay render continuo en estudio/reducción. Cuerpo, acento, contorno y rim se fusionan por material para reducir draw calls; solo ojos y boca quedan como mallas animables. Cada modelo libera sus geometrías fusionadas al desaparecer y la escena dispone materiales, geometrías y texturas una vez.
 
-La selección inicial es automática: móvil con cuatro núcleos o menos empieza en baja, el resto de móviles en media y escritorio en alta. Se puede cambiar en **Calidad gráfica**. La meta es 60 fps en escritorio y 30 fps en un móvil de gama media con calidad automática; no se presenta como medida verificada porque el entorno disponible usa Chromium con SwiftShader (software), no un GPU físico.
+La selección inicial es automática: móvil con cuatro núcleos o menos empieza en baja, el resto de móviles en media y escritorio en alta. Se puede cambiar en **Calidad gráfica**. Además, un gobernador mide el tiempo de frame y baja o recupera el perfil efectivo con histéresis (1,5 s lento / 6 s holgado), sin superar nunca la calidad elegida ni modificar la preferencia guardada. La meta es 60 fps en escritorio y 30 fps en un móvil de gama media con calidad automática; no se presenta como medida verificada porque el entorno disponible usa Chromium con SwiftShader (software), no un GPU físico.
+
+El tablero se descarga después del primer render con `React.lazy` y un skeleton, y `three` viaja en un chunk propio que solo se pide al montarlo. Eso deja el JS inicial en unos 146 kB gzip (interfaz + React) frente a los 311 kB gzip del bundle único anterior; el chunk diferido de `three` son 157 kB gzip. El encuadre calcula la distancia de cámara con el aspect ratio actual, así que el tablero completo cabe también en vertical.
 
 ## Música y sonido
 
@@ -126,7 +131,7 @@ Todo el audio es procedural con Web Audio: no hay archivos `.mp3`, `.ogg` ni pet
 - `src/application`: máquina explícita del turno, `GameSession` (turno, pistas, insight de la posición, escalera y archivado), `TurnOrchestrator` (análisis antes/después, prompt, zod, reintentos, timeout, cancelación, fallback y uso), `GameReviewer`, `CoachChat`, `AudioDirector` y la transferencia de datos (`dataTransfer`).
 - `src/infrastructure`: chess.js, Stockfish UCI/Worker, adaptadores HTTP OpenAI/Anthropic con streaming SSE, IndexedDB (`idb`) con migraciones, archivo en memoria, almacenamiento separado de ajustes/clave, RNG con semilla y `WebAudioEngine`.
 - `src/rendering`: `SceneController` (bucle, cámara, calidad, cola y ciclo de vida), `BoardScene`, `SkyEnvironment`, `PieceModelFactory`/`PieceModel`, materiales toon, efectos de impacto y utilidades de `dispose`.
-- `src/presentation`: React, ajustes BYOK, panel del coach, pistas y evaluación, revisión, chat, escalera, datos y estilos responsive.
+- `src/presentation`: React, pestañas Jugar/Entrenar/Ajustes, ajustes BYOK, panel del coach, pistas y evaluación, revisión, chat, escalera, datos, diálogos modales con foco gestionado, hook de preferencias y estilos responsive.
 - `src/i18n`: diccionarios tipados es/en; SAN se localiza para UI y prompt, mientras el contrato siempre devuelve UCI.
 - `src/compositionRoot.ts`: cableado manual de dependencias.
 - `config/levels.json`: 20 niveles + Máximo y políticas de candidatas/error.
