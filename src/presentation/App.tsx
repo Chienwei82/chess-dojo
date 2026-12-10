@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { deleteAllData, exportDataBundle, importDataBundle } from '../application/dataTransfer';
 import type { GameSessionState } from '../application/GameSession';
 import type { createCompositionRoot } from '../compositionRoot';
@@ -6,25 +15,42 @@ import { getLevel } from '../config/levels';
 import type { MoveAnimationPlan } from '../domain/animation';
 import type { MoveRecord, Square } from '../domain/chess';
 import type { TrainingMode } from '../domain/ladder';
+import { hintStagesForLevel } from '../domain/levels';
 import type { AiSettings } from '../domain/llm';
 import type { StoredGame } from '../domain/persistence';
 import type { BoardArrow } from '../domain/ports/BoardRenderer';
-import type { RenderQuality } from '../domain/ports/StoragePort';
-import { hintStagesForLevel } from '../domain/levels';
 import type { Translator } from '../i18n';
 import { createTranslator, issueText } from '../i18n';
 import { AiSettingsDialog } from './AiSettingsDialog';
-import { BoardView } from './BoardView';
 import { ChatPanel } from './ChatPanel';
 import { CoachPanel } from './CoachPanel';
-import { DataPanel } from './DataPanel';
+import { DataDialog } from './DataDialog';
 import { FenImportPanel } from './FenImportPanel';
 import { HintPanel } from './HintPanel';
+import { HistoryPanel } from './HistoryPanel';
+import type { HistoryRow } from './HistoryPanel';
 import { LadderPanel } from './LadderPanel';
+import { PanelTabs } from './PanelTabs';
+import type { PanelTab } from './PanelTabs';
+import { PreferencesDialog } from './PreferencesDialog';
 import { PromotionDialog } from './PromotionDialog';
 import { ReviewPanel } from './ReviewPanel';
+import { usePreferences } from './usePreferences';
 
 type Composition = ReturnType<typeof createCompositionRoot>;
+
+// El tablero 3D y three.js se descargan después del primer render: la interfaz aparece antes y
+// el chunk del motor de render queda cacheado por separado.
+const BoardView = lazy(async () => {
+  const module = await import('./BoardView');
+  return { default: module.BoardView };
+});
+
+const QUALITY_LABELS = {
+  low: 'qualityLow',
+  medium: 'qualityMedium',
+  high: 'qualityHigh',
+} as const;
 
 function download(filename: string, content: string, type: string): void {
   const url = URL.createObjectURL(new Blob([content], { type }));
@@ -76,12 +102,21 @@ export function App({ composition }: { composition: Composition }) {
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot);
   const review = useSyncExternalStore(reviewer.subscribe, reviewer.getSnapshot);
   const chatState = useSyncExternalStore(chat.subscribe, chat.getSnapshot);
-  const [quality, setQuality] = useState<RenderQuality>(settings.quality);
-  const [studyMode, setStudyMode] = useState(settings.studyMode);
-  const [manualReducedMotion, setManualReducedMotion] = useState(settings.reducedMotion);
-  const [musicEnabled, setMusicEnabled] = useState(settings.musicEnabled);
-  const [sfxEnabled, setSfxEnabled] = useState(settings.sfxEnabled);
-  const [musicVolume, setMusicVolume] = useState(settings.musicVolume);
+  const {
+    quality,
+    studyMode,
+    reducedMotion: manualReducedMotion,
+    musicEnabled,
+    sfxEnabled,
+    musicVolume,
+    setQuality,
+    setStudyMode,
+    setReducedMotion: setManualReducedMotion,
+    setMusicEnabled,
+    setSfxEnabled,
+    setMusicVolume,
+  } = usePreferences(storage, settings, state.level.id, state.mode);
+  const [tab, setTab] = useState<PanelTab>('play');
   const [systemReducedMotion, setSystemReducedMotion] = useState(
     () => window.matchMedia('(prefers-reduced-motion: reduce)').matches,
   );
@@ -90,11 +125,13 @@ export function App({ composition }: { composition: Composition }) {
   const [apiKey, setApiKey] = useState(storedKey.key);
   const [remembered, setRemembered] = useState(storedKey.remembered);
   const [aiOpen, setAiOpen] = useState(false);
+  const [preferencesOpen, setPreferencesOpen] = useState(false);
+  const [dataOpen, setDataOpen] = useState(false);
   const [view, setView] = useState<'orbit' | 'top'>(settings.studyMode ? 'top' : 'orbit');
   const [lastGame, setLastGame] = useState<StoredGame | null>(null);
   const [reviewPly, setReviewPly] = useState<number | null>(null);
   const [dataStatus, setDataStatus] = useState<string | null>(null);
-  const historyEndRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
   const onSquareSelect = useCallback(
     (square: Square) => {
       if (reviewPly === null) session.selectSquare(square);
@@ -109,12 +146,12 @@ export function App({ composition }: { composition: Composition }) {
   const displaySan = (move: MoveRecord) =>
     aiConfig.notation === 'es' ? move.localizedSan : move.san;
 
-  const toggleMusic = () => {
-    const next = !musicEnabled;
-    setMusicEnabled(next);
+  const changeMusic = (enabled: boolean) => {
+    setMusicEnabled(enabled);
     // Primer toque: crea o reanuda el AudioContext respetando la política de autoplay.
-    audioDirector.setMusicEnabled(next);
+    audioDirector.setMusicEnabled(enabled);
   };
+  const toggleMusic = () => changeMusic(!musicEnabled);
   const toggleSfx = (enabled: boolean) => {
     setSfxEnabled(enabled);
     audioDirector.setSfxEnabled(enabled);
@@ -122,6 +159,10 @@ export function App({ composition }: { composition: Composition }) {
   const changeVolume = (volume: number) => {
     setMusicVolume(volume);
     audioDirector.setVolume(volume);
+  };
+  const changeStudyMode = (enabled: boolean) => {
+    setStudyMode(enabled);
+    if (enabled) setView('top');
   };
 
   const saveAi = (next: AiSettings, key: string, remember: boolean) => {
@@ -171,35 +212,18 @@ export function App({ composition }: { composition: Composition }) {
     return () => media.removeEventListener('change', update);
   }, []);
   useEffect(() => {
-    storage.saveSettings({
-      level: state.level.id,
-      mode: state.mode,
-      quality,
-      studyMode,
-      reducedMotion: manualReducedMotion,
-      musicEnabled,
-      musicVolume,
-      sfxEnabled,
-    });
-  }, [
-    quality,
-    studyMode,
-    manualReducedMotion,
-    musicEnabled,
-    musicVolume,
-    sfxEnabled,
-    state.level.id,
-    state.mode,
-    storage,
-  ]);
-  useEffect(() => {
-    historyEndRef.current?.scrollIntoView({ block: 'nearest' });
-  }, [state.game.history.length]);
-  const rows = Array.from({ length: Math.ceil(state.game.history.length / 2) }, (_, index) => ({
-    number: index + 1,
-    white: state.game.history[index * 2],
-    black: state.game.history[index * 2 + 1],
-  }));
+    // Cada pestaña empieza arriba; el panel lateral conserva su propio scroll.
+    panelRef.current?.scrollTo({ top: 0 });
+  }, [tab]);
+
+  const rows: HistoryRow[] = Array.from(
+    { length: Math.ceil(state.game.history.length / 2) },
+    (_, index) => ({
+      number: index + 1,
+      white: state.game.history[index * 2] ?? null,
+      black: state.game.history[index * 2 + 1] ?? null,
+    }),
+  );
   const stages = hintStagesForLevel(state.level);
   const userCanMove = state.game.turn === 'w' && !state.game.isGameOver;
   const reviewing = reviewPly !== null;
@@ -238,7 +262,23 @@ export function App({ composition }: { composition: Composition }) {
     clearReview();
   };
 
-  const closeAi = useCallback(() => setAiOpen(false), []);
+  const undo = () => {
+    audioDirector.playUi();
+    session.undo();
+  };
+
+  const loadFen = (fen: string): boolean => {
+    const loaded = session.loadFen(fen);
+    if (loaded) {
+      chat.reset();
+      clearReview();
+    }
+    return loaded;
+  };
+
+  const exportPgn = () =>
+    download('chess-dojo.pgn', state.game.pgn || '[Result "*"]\n\n*', 'application/x-chess-pgn');
+  const exportFen = () => download('chess-dojo.fen.txt', `${state.game.fen}\n`, 'text/plain');
 
   const exportData = async (): Promise<void> => {
     try {
@@ -279,6 +319,8 @@ export function App({ composition }: { composition: Composition }) {
     setDataStatus(t('dataDeleted'));
     window.setTimeout(() => window.location.reload(), 900);
   };
+
+  const closeAi = useCallback(() => setAiOpen(false), []);
 
   return (
     <div className="app-shell">
@@ -332,20 +374,28 @@ export function App({ composition }: { composition: Composition }) {
               </button>
             </div>
           </div>
-          <BoardView
-            game={state.game}
-            previewGame={previewGame}
-            selectedSquare={state.turn.selectedSquare}
-            onSquareSelect={onSquareSelect}
-            onMoveAnimation={onMoveAnimation}
-            quality={quality}
-            view={view}
-            studyMode={studyMode}
-            reducedMotion={reducedMotion}
-            mood={state.comments.at(-1)?.mood ?? 'neutral'}
-            arrow={arrow}
-            skipLabel={t('skipAnimation')}
-          />
+          <Suspense
+            fallback={
+              <div className="board-canvas board-loading" role="status" aria-live="polite">
+                <span>{t('loadingBoard')}</span>
+              </div>
+            }
+          >
+            <BoardView
+              game={state.game}
+              previewGame={previewGame}
+              selectedSquare={state.turn.selectedSquare}
+              onSquareSelect={onSquareSelect}
+              onMoveAnimation={onMoveAnimation}
+              quality={quality}
+              view={view}
+              studyMode={studyMode}
+              reducedMotion={reducedMotion}
+              mood={state.comments.at(-1)?.mood ?? 'neutral'}
+              arrow={arrow}
+              skipLabel={t('skipAnimation')}
+            />
+          </Suspense>
           <HintPanel
             bar={state.insight?.bar ?? null}
             hint={state.hint}
@@ -362,253 +412,206 @@ export function App({ composition }: { composition: Composition }) {
           <p className="board-help">{t('boardHelp')}</p>
         </section>
 
-        <aside className="control-panel" aria-label={t('controls')}>
-          <section className="panel-section level-section">
-            <div className="section-heading">
-              <div>
-                <span className="eyebrow">{t('opponent')}</span>
-                <h2>{state.level.label}</h2>
+        <aside className="control-panel" aria-label={t('controls')} ref={panelRef}>
+          <PanelTabs active={tab} onChange={setTab} t={t} />
+
+          <div
+            className="tab-panel"
+            role="tabpanel"
+            id="panel-play"
+            aria-labelledby="tab-play"
+            tabIndex={0}
+            hidden={tab !== 'play'}
+          >
+            <section className="panel-section level-section">
+              <div className="section-heading">
+                <div>
+                  <span className="eyebrow">{t('opponent')}</span>
+                  <h2>{state.level.label}</h2>
+                </div>
+                <strong>
+                  {state.level.id === 21
+                    ? t('unlimited')
+                    : t('approximateElo', { elo: state.level.targetElo })}
+                </strong>
               </div>
-              <strong>
-                {state.level.id === 21
-                  ? t('unlimited')
-                  : t('approximateElo', { elo: state.level.targetElo })}
-              </strong>
+              <input
+                aria-label={t('opponent')}
+                type="range"
+                min="1"
+                max="21"
+                step="1"
+                value={state.level.id}
+                disabled={state.mode === 'ladder'}
+                onChange={(event) => session.setLevel(Number(event.target.value))}
+              />
+              <div className="range-labels">
+                <span>{t('initial')}</span>
+                <span>{t('maximum')}</span>
+              </div>
+            </section>
+
+            <div className="panel-actions">
+              <button className="button-primary" type="button" onClick={startNewGame}>
+                {t('newGame')}
+              </button>
+              <button
+                className="button-secondary"
+                type="button"
+                disabled={state.game.history.length === 0}
+                onClick={undo}
+              >
+                {t('undo')}
+              </button>
             </div>
-            <input
-              aria-label={t('opponent')}
-              type="range"
-              min="1"
-              max="21"
-              step="1"
-              value={state.level.id}
-              disabled={state.mode === 'ladder'}
-              onChange={(event) => session.setLevel(Number(event.target.value))}
-            />
-            <div className="range-labels">
-              <span>{t('initial')}</span>
-              <span>{t('maximum')}</span>
-            </div>
-          </section>
 
-          <div className="action-grid">
-            <button className="button-primary" type="button" onClick={startNewGame}>
-              {t('newGame')}
-            </button>
-            <button
-              className="button-secondary"
-              type="button"
-              disabled={state.game.history.length === 0}
-              onClick={() => {
-                audioDirector.playUi();
-                session.undo();
-              }}
-            >
-              {t('undo')}
-            </button>
-          </div>
-          {state.message && (
-            <p className="notice" role="status">
-              {state.message}
-            </p>
-          )}
-
-          {state.retry && (
-            <p className="notice" role="status">
-              {t('retry', { retry: state.retry.retry ?? 0, error: issueText(t, state.retry) })}
-            </p>
-          )}
-
-          <CoachPanel
-            comments={state.comments}
-            usage={state.usage}
-            settings={aiConfig}
-            onRequestComment={(id) => session.requestCoachComment(id)}
-            t={t}
-          />
-
-          <ChatPanel
-            state={chatState}
-            legalMoves={userCanMove && !reviewing ? state.game.legalMoves : []}
-            settings={aiConfig}
-            hasProvider={Boolean(apiKey && aiConfig.model)}
-            disabled={!userCanMove || reviewing}
-            onAsk={(move, question) => {
-              void chat.ask({
-                question,
-                query: {
-                  move,
-                  fen: state.game.fen,
-                  sideToMove: state.game.turn,
-                  ply: state.game.history.length + 1,
-                },
-                history: state.game.history,
-                level: state.level,
-                settings: aiConfig,
-              });
-            }}
-            onCancel={() => chat.cancel()}
-            t={t}
-          />
-
-          <ReviewPanel
-            state={review}
-            hasFinishedGame={lastGame !== null}
-            totalPlies={lastGame?.history.length ?? state.game.history.length}
-            cursor={reviewPly}
-            settings={aiConfig}
-            onStart={startReview}
-            onCancel={() => reviewer.cancel()}
-            onNavigate={(ply) => setReviewPly(ply)}
-            onExit={() => setReviewPly(null)}
-            t={t}
-          />
-
-          <LadderPanel
-            mode={state.mode}
-            progress={state.ladder}
-            lastResult={state.lastResult}
-            onMode={(mode: TrainingMode) => session.setMode(mode)}
-            t={t}
-          />
-
-          <section className="panel-section history-section">
-            <div className="section-heading compact">
-              <h2>{t('moves')}</h2>
-              <span>{t('plies', { count: state.game.history.length })}</span>
-            </div>
-            {rows.length === 0 ? (
-              <p className="empty-state">{t('emptyGame')}</p>
-            ) : (
-              <ol className="move-list">
-                {rows.map((row) => (
-                  <li key={row.number}>
-                    <span className="move-number">{row.number}.</span>
-                    <span>{row.white ? displaySan(row.white) : ''}</span>
-                    <span>{row.black ? displaySan(row.black) : ''}</span>
-                  </li>
-                ))}
-              </ol>
+            {state.message && (
+              <p className="notice" role="status">
+                {state.message}
+              </p>
             )}
-            <div ref={historyEndRef} />
-          </section>
+            {state.retry && (
+              <p className="notice" role="status">
+                {t('retry', { retry: state.retry.retry ?? 0, error: issueText(t, state.retry) })}
+              </p>
+            )}
 
-          <section className="panel-section export-section">
-            <h2>{t('exportPosition')}</h2>
-            <div className="action-grid">
-              <button
-                className="button-secondary"
-                type="button"
-                onClick={() =>
-                  download(
-                    'chess-dojo.pgn',
-                    state.game.pgn || '[Result "*"]\n\n*',
-                    'application/x-chess-pgn',
-                  )
-                }
-              >
-                {t('downloadPgn')}
-              </button>
-              <button
-                className="button-secondary"
-                type="button"
-                onClick={() => download('chess-dojo.fen.txt', `${state.game.fen}\n`, 'text/plain')}
-              >
-                {t('exportFen')}
-              </button>
-            </div>
-            <label className="fen-label">
-              {t('currentFen')}
-              <input readOnly value={state.game.fen} onFocus={(event) => event.target.select()} />
-            </label>
-            <FenImportPanel
-              onLoad={(fen) => {
-                const loaded = session.loadFen(fen);
-                if (loaded) {
-                  chat.reset();
-                  clearReview();
-                }
-                return loaded;
-              }}
+            <CoachPanel
+              comments={state.comments}
+              usage={state.usage}
+              settings={aiConfig}
+              onRequestComment={(id) => session.requestCoachComment(id)}
               t={t}
             />
-          </section>
+            <HistoryPanel rows={rows} historyLength={historyLength} displaySan={displaySan} t={t} />
 
-          <section className="panel-section settings-section">
-            <label htmlFor="quality">{t('graphicQuality')}</label>
-            <select
-              id="quality"
-              value={quality}
-              onChange={(event) => setQuality(event.target.value as RenderQuality)}
-            >
-              <option value="low">{t('qualityLow')}</option>
-              <option value="medium">{t('qualityMedium')}</option>
-              <option value="high">{t('qualityHigh')}</option>
-            </select>
-            <small>{t('qualityHelp')}</small>
-            <label className="visual-toggle">
-              <input
-                type="checkbox"
-                checked={studyMode}
-                onChange={(event) => {
-                  const enabled = event.target.checked;
-                  setStudyMode(enabled);
-                  if (enabled) setView('top');
-                }}
-              />
-              {t('studyMode')}
-            </label>
-            <small>{t('studyHelp')}</small>
-            <label className="visual-toggle">
-              <input
-                type="checkbox"
-                checked={manualReducedMotion}
-                onChange={(event) => setManualReducedMotion(event.target.checked)}
-              />
-              {t('reduceMotion')}
-            </label>
-            {systemReducedMotion && <small>{t('systemReducedMotion')}</small>}
-          </section>
+            <details className="panel-disclosure export-section">
+              <summary>
+                <span className="disclosure-title">{t('exportPosition')}</span>
+                <span className="disclosure-meta">PGN · FEN</span>
+              </summary>
+              <div className="disclosure-body">
+                <div className="action-grid">
+                  <button className="button-secondary" type="button" onClick={exportPgn}>
+                    {t('downloadPgn')}
+                  </button>
+                  <button className="button-secondary" type="button" onClick={exportFen}>
+                    {t('exportFen')}
+                  </button>
+                </div>
+                <label className="fen-label">
+                  {t('currentFen')}
+                  <input
+                    readOnly
+                    value={state.game.fen}
+                    onFocus={(event) => event.target.select()}
+                  />
+                </label>
+                <FenImportPanel onLoad={loadFen} t={t} />
+              </div>
+            </details>
+          </div>
 
-          <section className="panel-section settings-section audio-section">
-            <h2>{t('audioSection')}</h2>
-            <button
-              className={`audio-toggle${musicEnabled ? ' active' : ''}`}
-              type="button"
-              aria-pressed={musicEnabled}
-              onClick={toggleMusic}
-            >
-              {musicEnabled ? t('musicOn') : t('musicOff')}
-            </button>
-            <label className="visual-toggle">
-              <input
-                type="checkbox"
-                checked={sfxEnabled}
-                onChange={(event) => toggleSfx(event.target.checked)}
-              />
-              {t('sfxToggle')}
-            </label>
-            <label htmlFor="music-volume">{t('musicVolume')}</label>
-            <input
-              id="music-volume"
-              type="range"
-              min="0"
-              max="1"
-              step="0.05"
-              value={musicVolume}
-              onChange={(event) => changeVolume(Number(event.target.value))}
+          <div
+            className="tab-panel"
+            role="tabpanel"
+            id="panel-train"
+            aria-labelledby="tab-train"
+            tabIndex={0}
+            hidden={tab !== 'train'}
+          >
+            <ReviewPanel
+              state={review}
+              hasFinishedGame={lastGame !== null}
+              totalPlies={lastGame?.history.length ?? state.game.history.length}
+              cursor={reviewPly}
+              settings={aiConfig}
+              onStart={startReview}
+              onCancel={() => reviewer.cancel()}
+              onNavigate={(ply) => setReviewPly(ply)}
+              onExit={() => setReviewPly(null)}
+              t={t}
             />
-            <small>{t('audioHelp')}</small>
-          </section>
 
-          <DataPanel
-            memoryOnly={memoryOnly}
-            status={dataStatus}
-            onExport={() => void exportData()}
-            onImport={(file) => void importData(file)}
-            onDelete={() => void removeAllData()}
-            t={t}
-          />
+            <ChatPanel
+              state={chatState}
+              legalMoves={userCanMove && !reviewing ? state.game.legalMoves : []}
+              settings={aiConfig}
+              hasProvider={Boolean(apiKey && aiConfig.model)}
+              disabled={!userCanMove || reviewing}
+              onAsk={(move, question) => {
+                void chat.ask({
+                  question,
+                  query: {
+                    move,
+                    fen: state.game.fen,
+                    sideToMove: state.game.turn,
+                    ply: state.game.history.length + 1,
+                  },
+                  history: state.game.history,
+                  level: state.level,
+                  settings: aiConfig,
+                });
+              }}
+              onCancel={() => chat.cancel()}
+              t={t}
+            />
+
+            <LadderPanel
+              mode={state.mode}
+              progress={state.ladder}
+              lastResult={state.lastResult}
+              onMode={(mode: TrainingMode) => session.setMode(mode)}
+              t={t}
+            />
+          </div>
+
+          <div
+            className="tab-panel"
+            role="tabpanel"
+            id="panel-settings"
+            aria-labelledby="tab-settings"
+            tabIndex={0}
+            hidden={tab !== 'settings'}
+          >
+            <section className="panel-section settings-hub" aria-label={t('tabSettings')}>
+              <p className="settings-intro">{t('settingsIntro')}</p>
+              <dl className="settings-summary">
+                <div>
+                  <dt>{t('graphicQuality')}</dt>
+                  <dd>{t(QUALITY_LABELS[quality])}</dd>
+                </div>
+                <div>
+                  <dt>{t('audioSection')}</dt>
+                  <dd>{musicEnabled ? t('musicOn') : t('musicOff')}</dd>
+                </div>
+                <div>
+                  <dt>{t('studyMode')}</dt>
+                  <dd>{studyMode ? t('enabled') : t('disabled')}</dd>
+                </div>
+              </dl>
+              <div className="settings-actions">
+                <button
+                  className="button-primary"
+                  type="button"
+                  onClick={() => setPreferencesOpen(true)}
+                >
+                  {t('openPreferences')}
+                </button>
+                <button className="button-secondary" type="button" onClick={() => setAiOpen(true)}>
+                  {t('aiSettings')}
+                </button>
+                <button
+                  className="button-secondary"
+                  type="button"
+                  onClick={() => setDataOpen(true)}
+                >
+                  {t('dataTitle')}
+                </button>
+              </div>
+              <small>{t('settingsSaved')}</small>
+            </section>
+          </div>
         </aside>
       </main>
 
@@ -627,6 +630,36 @@ export function App({ composition }: { composition: Composition }) {
           onSave={saveAi}
           onForget={forgetAi}
           onClose={closeAi}
+          t={t}
+        />
+      )}
+      {preferencesOpen && (
+        <PreferencesDialog
+          quality={quality}
+          studyMode={studyMode}
+          reducedMotion={manualReducedMotion}
+          systemReducedMotion={systemReducedMotion}
+          musicEnabled={musicEnabled}
+          sfxEnabled={sfxEnabled}
+          musicVolume={musicVolume}
+          onQuality={setQuality}
+          onStudyMode={changeStudyMode}
+          onReducedMotion={setManualReducedMotion}
+          onMusic={changeMusic}
+          onSfx={toggleSfx}
+          onVolume={changeVolume}
+          onClose={() => setPreferencesOpen(false)}
+          t={t}
+        />
+      )}
+      {dataOpen && (
+        <DataDialog
+          memoryOnly={memoryOnly}
+          status={dataStatus}
+          onExport={() => void exportData()}
+          onImport={(file) => void importData(file)}
+          onDelete={() => void removeAllData()}
+          onClose={() => setDataOpen(false)}
           t={t}
         />
       )}

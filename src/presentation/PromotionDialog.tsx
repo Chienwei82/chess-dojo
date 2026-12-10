@@ -1,6 +1,6 @@
-import { useEffect } from 'react';
 import type { PromotionPiece } from '../domain/chess';
 import type { Translator } from '../i18n';
+import { ModalDialog } from './ModalDialog';
 
 interface PromotionDialogProps {
   onSelect: (piece: PromotionPiece) => void;
@@ -20,40 +20,30 @@ const PIECES: {
 ];
 
 export function PromotionDialog({ onSelect, onCancel, t }: PromotionDialogProps) {
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onCancel();
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [onCancel]);
-
   return (
-    <div className="dialog-backdrop" role="presentation">
-      <section
-        className="promotion-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="promotion-title"
-      >
-        <h2 id="promotion-title">{t('promotionTitle')}</h2>
-        <div className="promotion-options">
-          {PIECES.map((piece) => (
-            <button
-              key={piece.id}
-              type="button"
-              onClick={() => onSelect(piece.id)}
-              autoFocus={piece.id === 'q'}
-            >
-              <span aria-hidden="true">{piece.symbol}</span>
-              {t(piece.label)}
-            </button>
-          ))}
-        </div>
-        <button className="button-secondary" type="button" onClick={onCancel}>
-          {t('cancel')}
-        </button>
-      </section>
-    </div>
+    <ModalDialog
+      titleId="promotion-title"
+      className="promotion-dialog"
+      initialFocus="[data-autofocus='true']"
+      onClose={onCancel}
+    >
+      <h2 id="promotion-title">{t('promotionTitle')}</h2>
+      <div className="promotion-options">
+        {PIECES.map((piece) => (
+          <button
+            key={piece.id}
+            type="button"
+            onClick={() => onSelect(piece.id)}
+            data-autofocus={piece.id === 'q' ? 'true' : 'false'}
+          >
+            <span aria-hidden="true">{piece.symbol}</span>
+            {t(piece.label)}
+          </button>
+        ))}
+      </div>
+      <button className="button-secondary" type="button" onClick={onCancel}>
+        {t('cancel')}
+      </button>
+    </ModalDialog>
   );
 }
