@@ -3,6 +3,7 @@ import type { ChangeEvent } from 'react';
 import type { Translator } from '../i18n';
 
 interface DataPanelProps {
+  titleId?: string;
   memoryOnly: boolean;
   status: string | null;
   onExport: () => void;
@@ -11,7 +12,15 @@ interface DataPanelProps {
   t: Translator;
 }
 
-export function DataPanel({ memoryOnly, status, onExport, onImport, onDelete, t }: DataPanelProps) {
+export function DataPanel({
+  titleId,
+  memoryOnly,
+  status,
+  onExport,
+  onImport,
+  onDelete,
+  t,
+}: DataPanelProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [confirming, setConfirming] = useState(false);
 
@@ -24,7 +33,7 @@ export function DataPanel({ memoryOnly, status, onExport, onImport, onDelete, t 
   return (
     <section className="panel-section data-section" aria-label={t('dataTitle')}>
       <div className="section-heading compact">
-        <h2>{t('dataTitle')}</h2>
+        <h2 id={titleId}>{t('dataTitle')}</h2>
       </div>
       <small>{t('dataHelp')}</small>
       {memoryOnly && <p className="inline-warning">{t('storageMemory')}</p>}
